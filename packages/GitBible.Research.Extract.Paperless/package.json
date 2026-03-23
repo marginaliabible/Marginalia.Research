@@ -22,6 +22,15 @@
     "extract",
     "paperless"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/grinn/GitBible.Research.git",
+    "directory": "packages/GitBible.Research.Extract.Paperless"
+  },
+  "homepage": "https://github.com/grinn/GitBible.Research/tree/main/packages/GitBible.Research.Extract.Paperless#readme",
+  "bugs": {
+    "url": "https://github.com/grinn/GitBible.Research/issues"
+  },
   "engines": {
     "node": ">=22"
   },

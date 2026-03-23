@@ -21,6 +21,15 @@
     "paperless",
     "cli"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/grinn/GitBible.Research.git",
+    "directory": "apps/paperless-exporter-cli"
+  },
+  "homepage": "https://github.com/grinn/GitBible.Research/tree/main/apps/paperless-exporter-cli#readme",
+  "bugs": {
+    "url": "https://github.com/grinn/GitBible.Research/issues"
+  },
   "engines": {
     "node": ">=22"
   },

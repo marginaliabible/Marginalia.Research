@@ -22,6 +22,15 @@
     "extract",
     "pdf"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/grinn/GitBible.Research.git",
+    "directory": "packages/GitBible.Research.Extract.PDF"
+  },
+  "homepage": "https://github.com/grinn/GitBible.Research/tree/main/packages/GitBible.Research.Extract.PDF#readme",
+  "bugs": {
+    "url": "https://github.com/grinn/GitBible.Research/issues"
+  },
   "engines": {
     "node": ">=22"
   },

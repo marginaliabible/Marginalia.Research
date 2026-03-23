@@ -4,6 +4,14 @@
   "version": "0.1.0",
   "description": "Monorepo for GitBible research pipeline packages and CLI tooling.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/grinn/GitBible.Research.git"
+  },
+  "homepage": "https://github.com/grinn/GitBible.Research#readme",
+  "bugs": {
+    "url": "https://github.com/grinn/GitBible.Research/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

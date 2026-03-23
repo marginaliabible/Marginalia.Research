@@ -21,6 +21,15 @@
     "pipeline",
     "load"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/grinn/GitBible.Research.git",
+    "directory": "packages/GitBible.Research.Load"
+  },
+  "homepage": "https://github.com/grinn/GitBible.Research/tree/main/packages/GitBible.Research.Load#readme",
+  "bugs": {
+    "url": "https://github.com/grinn/GitBible.Research/issues"
+  },
   "engines": {
     "node": ">=22"
   },
