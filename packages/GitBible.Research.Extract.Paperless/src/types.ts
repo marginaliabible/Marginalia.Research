@@ -1,0 +1,17 @@
+import type { PaperlessDocumentMeta } from "@gitbible/research-load-paperless";
+import type { ExtractionRecord } from "@gitbible/research-extract";
+
+export interface PageSink {
+  upsertPage(record: ExtractionRecord, document: PaperlessDocumentMeta): Promise<void>;
+}
+
+export interface PaperlessExtractRunResult {
+  processedDocuments: number;
+  skippedDocuments: number;
+  extractedPages: number;
+}
+
+export interface PaperlessExtractCheckpointStore {
+  hasCompleted(sourceType: string, docId: string, stage: string): Promise<boolean>;
+  markCompleted(sourceType: string, docId: string, stage: string): Promise<void>;
+}

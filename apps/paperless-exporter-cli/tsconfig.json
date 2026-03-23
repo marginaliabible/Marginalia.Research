@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "composite": true,
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../../packages/GitBible.Research.Load" },
+    { "path": "../../packages/GitBible.Research.Load.Paperless" },
+    { "path": "../../packages/GitBible.Research.Extract" },
+    { "path": "../../packages/GitBible.Research.Extract.PDF" },
+    { "path": "../../packages/GitBible.Research.Extract.Paperless" },
+    { "path": "../../packages/GitBible.Research.Transform" },
+    { "path": "../../packages/GitBible.Research.Transform.Paperless" }
+  ]
+}

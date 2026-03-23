@@ -1,0 +1,80 @@
+const BOOK_ALIASES: Record<string, string> = {
+  genesis: "GEN",
+  gen: "GEN",
+  exodus: "EXO",
+  exo: "EXO",
+  leviticus: "LEV",
+  lev: "LEV",
+  numbers: "NUM",
+  num: "NUM",
+  deuteronomy: "DEU",
+  deut: "DEU",
+  joshua: "JOS",
+  josh: "JOS",
+  judges: "JDG",
+  jdgs: "JDG",
+  ruth: "RUT",
+  "1 samuel": "1SA",
+  "2 samuel": "2SA",
+  psalm: "PSA",
+  psalms: "PSA",
+  psa: "PSA",
+  proverbs: "PRO",
+  prov: "PRO",
+  isaiah: "ISA",
+  isa: "ISA",
+  jeremiah: "JER",
+  jer: "JER",
+  ezekiel: "EZK",
+  ezek: "EZK",
+  daniel: "DAN",
+  dan: "DAN",
+  matthew: "MAT",
+  matt: "MAT",
+  mark: "MRK",
+  luke: "LUK",
+  john: "JHN",
+  acts: "ACT",
+  romans: "ROM",
+  rom: "ROM",
+  "1 corinthians": "1CO",
+  "2 corinthians": "2CO",
+  galatians: "GAL",
+  gal: "GAL",
+  ephesians: "EPH",
+  eph: "EPH",
+  philippians: "PHP",
+  phil: "PHP",
+  colossians: "COL",
+  col: "COL",
+  "1 thessalonians": "1TH",
+  "2 thessalonians": "2TH",
+  "1 timothy": "1TI",
+  "2 timothy": "2TI",
+  titus: "TIT",
+  philemon: "PHM",
+  hebrews: "HEB",
+  heb: "HEB",
+  james: "JAS",
+  jas: "JAS",
+  "1 peter": "1PE",
+  "2 peter": "2PE",
+  "1 john": "1JN",
+  "2 john": "2JN",
+  "3 john": "3JN",
+  jude: "JUD",
+  revelation: "REV",
+  rev: "REV"
+};
+
+export function normalizeBookName(input: string): string | null {
+  const key = input.trim().toLowerCase().replace(/\s+/g, " ");
+  return BOOK_ALIASES[key] ?? null;
+}
+
+export function getBookAliasPattern(): string {
+  return Object.keys(BOOK_ALIASES)
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/\s+/g, "\\s+"))
+    .join("|");
+}

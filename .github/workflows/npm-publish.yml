@@ -1,0 +1,79 @@
+name: Publish npm package
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace:
+        description: Workspace package name to publish, or all
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - '@gitbible/research-load'
+          - '@gitbible/research-load-paperless'
+          - '@gitbible/research-extract'
+          - '@gitbible/research-extract-pdf'
+          - '@gitbible/research-extract-paperless'
+          - '@gitbible/research-transform'
+          - '@gitbible/research-transform-paperless'
+          - '@gitbible/paperless-exporter-cli'
+      dry_run:
+        description: Run npm publish in dry-run mode
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      SELECTED_WORKSPACE: ${{ inputs.workspace }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build workspaces
+        run: npm run build
+
+      - name: Publish selected workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          publish_workspace() {
+            local workspace_name="$1"
+            if [ "$DRY_RUN" = "true" ]; then
+              npm --workspace "$workspace_name" publish --dry-run --access public
+            else
+              npm --workspace "$workspace_name" publish --access public --provenance
+            fi
+          }
+
+          if [ "$SELECTED_WORKSPACE" = "all" ]; then
+            publish_workspace "@gitbible/research-load"
+            publish_workspace "@gitbible/research-load-paperless"
+            publish_workspace "@gitbible/research-extract"
+            publish_workspace "@gitbible/research-extract-pdf"
+            publish_workspace "@gitbible/research-extract-paperless"
+            publish_workspace "@gitbible/research-transform"
+            publish_workspace "@gitbible/research-transform-paperless"
+            publish_workspace "@gitbible/paperless-exporter-cli"
+          else
+            publish_workspace "$SELECTED_WORKSPACE"
+          fi

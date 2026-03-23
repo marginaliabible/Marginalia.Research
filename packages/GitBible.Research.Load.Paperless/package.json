@@ -1,0 +1,44 @@
+{
+  "name": "@gitbible/research-load-paperless",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Paperless client and document-source support for GitBible research pipelines.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "README.md"
+  ],
+  "keywords": [
+    "bible",
+    "research",
+    "pipeline",
+    "load",
+    "paperless"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@gitbible/research-load": "0.1.0"
+  }
+}
+

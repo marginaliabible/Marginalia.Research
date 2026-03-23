@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+
+import { PaperlessClient } from "@gitbible/research-load-paperless";
+import { PaperlessExtractOrchestrator } from "@gitbible/research-extract-paperless";
+import {
+	PaperlessExportOrchestrator,
+	PaperlessTransformOrchestrator,
+} from "@gitbible/research-transform-paperless";
+import {
+	SqliteCheckpointStore,
+	SqliteResearchRepository,
+	openResearchDatabase,
+} from "@gitbible/research-transform";
+
+interface CliOptions {
+	paperlessUrl: string;
+	paperlessPublicUrl: string;
+	apiToken: string;
+	dbPath: string;
+	outputDir: string;
+	stage: "load" | "extract" | "transform" | "export" | "all";
+	resume: boolean;
+	search?: string;
+	bookThresholdBytes: number;
+	chapterThresholdBytes: number;
+}
+
+async function main(): Promise<void> {
+	const options = parseCliOptions(process.argv.slice(2));
+	const db = openResearchDatabase(options.dbPath);
+	const repository = new SqliteResearchRepository(db);
+	const checkpoints = new SqliteCheckpointStore(db);
+	const client = new PaperlessClient({
+		baseUrl: options.paperlessUrl,
+		apiToken: options.apiToken,
+		search: options.search,
+	});
+
+	const shouldRunExtract =
+		options.stage === "load" || options.stage === "extract" || options.stage === "all";
+	const shouldRunTransform = options.stage === "transform" || options.stage === "all";
+	const shouldRunExport = options.stage === "export" || options.stage === "all";
+
+	if (!options.resume) {
+		db.exec("DELETE FROM checkpoints;");
+	}
+
+	if (shouldRunExtract) {
+		const extract = new PaperlessExtractOrchestrator();
+		const extractResult = await extract.run(
+			client,
+			{
+				async upsertPage(record, document): Promise<void> {
+					repository.upsertPage(record, document);
+				},
+			},
+			checkpoints,
+		);
+
+		console.log(
+			`Extracted ${extractResult.extractedPages} pages from ${extractResult.processedDocuments} documents (${extractResult.skippedDocuments} skipped).`,
+		);
+	}
+
+	if (shouldRunTransform) {
+		const transform = new PaperlessTransformOrchestrator();
+		const transformResult = await transform.run(repository);
+		console.log(`Transformed ${transformResult.transformedPages} pages into verse hits.`);
+	}
+
+	if (shouldRunExport) {
+		const exportOrchestrator = new PaperlessExportOrchestrator({
+			paperlessPublicUrl: options.paperlessPublicUrl,
+			outputDir: options.outputDir,
+			bookThresholdBytes: options.bookThresholdBytes,
+			chapterThresholdBytes: options.chapterThresholdBytes,
+		});
+		const manifest = await exportOrchestrator.run(repository);
+		console.log(`Exported ${manifest.shards.length} shard files.`);
+	}
+
+	db.close();
+}
+
+function parseCliOptions(args: string[]): CliOptions {
+	const map = new Map<string, string>();
+	const flags = new Set<string>();
+
+	for (let index = 0; index < args.length; index += 1) {
+		const token = args[index];
+		if (!token.startsWith("--")) {
+			continue;
+		}
+
+		const next = args[index + 1];
+		if (!next || next.startsWith("--")) {
+			flags.add(token);
+			continue;
+		}
+
+		map.set(token, next);
+		index += 1;
+	}
+
+	const paperlessUrl =
+		map.get("--paperless-url") ?? process.env.PAPERLESS_URL ?? "http://127.0.0.1:8000/";
+	const apiToken = map.get("--api-token") ?? process.env.PAPERLESS_TOKEN;
+	if (!apiToken) {
+		throw new Error("API token is required. Provide --api-token or PAPERLESS_TOKEN.");
+	}
+
+	const stageRaw = (map.get("--stage") ?? "all") as CliOptions["stage"];
+	if (!["load", "extract", "transform", "export", "all"].includes(stageRaw)) {
+		throw new Error(`Unsupported stage value: ${stageRaw}`);
+	}
+
+	const restartFlag = flags.has("--restart");
+	const resume = restartFlag ? false : true;
+
+	return {
+		paperlessUrl,
+		paperlessPublicUrl: map.get("--paperless-public-url") ?? paperlessUrl,
+		apiToken,
+		dbPath: map.get("--db-path") ?? "./research.db",
+		outputDir: map.get("--output-dir") ?? "./output",
+		stage: stageRaw,
+		resume,
+		search: map.get("--search"),
+		bookThresholdBytes: toPositiveInt(map.get("--book-threshold"), 500_000),
+		chapterThresholdBytes: toPositiveInt(map.get("--chapter-threshold"), 100_000),
+	};
+}
+
+function toPositiveInt(value: string | undefined, fallback: number): number {
+	if (!value) {
+		return fallback;
+	}
+
+	const parsed = Number.parseInt(value, 10);
+	if (!Number.isInteger(parsed) || parsed <= 0) {
+		throw new Error(`Invalid positive integer value: ${value}`);
+	}
+
+	return parsed;
+}
+
+main().catch((error: unknown) => {
+	const message = error instanceof Error ? error.message : String(error);
+	console.error(message);
+	process.exitCode = 1;
+});

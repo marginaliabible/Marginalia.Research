@@ -1,0 +1,116 @@
+# Paperless Exporter CLI
+
+## Purpose
+This CLI runs a Paperless research pipeline with staged execution:
+1. Extract pages from Paperless PDFs into SQLite
+2. Parse Scripture references into normalized verse hits
+3. Export adaptive JSON shards
+
+## Prerequisites
+1. Node 22 or newer
+2. npm install completed in the workspace
+3. A Paperless API token
+
+## Build
+From the repository root:
+
+```bash
+npm run build
+```
+
+## Run
+From the repository root:
+
+```bash
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN
+```
+
+Or after build, using the app package script:
+
+```bash
+npm --workspace @gitbible/paperless-exporter-cli run start -- --api-token YOUR_TOKEN
+```
+
+## Environment Variables
+1. PAPERLESS_URL
+2. PAPERLESS_TOKEN
+
+Defaults:
+1. PAPERLESS_URL defaults to http://127.0.0.1:8000/
+2. PAPERLESS_TOKEN has no default and is required unless --api-token is provided
+
+## Main Flags
+1. --paperless-url
+Paperless base URL (default http://127.0.0.1:8000/)
+
+2. --paperless-public-url
+Base URL used in emitted document links (defaults to --paperless-url)
+
+3. --api-token
+Paperless API token (or use PAPERLESS_TOKEN)
+
+4. --db-path
+SQLite file path (default ./research.db)
+
+5. --output-dir
+Export output folder (default ./output)
+
+6. --stage
+One of: load, extract, transform, export, all
+Default: all
+
+Note:
+In current implementation, stage load behaves like extract for pipeline startup.
+
+7. --search
+Coarse Paperless search query passed to the API
+
+8. --book-threshold
+Book shard split threshold in bytes (default 500000)
+
+9. --chapter-threshold
+Chapter shard split threshold in bytes (default 100000)
+
+10. --restart
+Clears checkpoint state before run
+
+## Common Examples
+Run full pipeline with local Paperless:
+
+```bash
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage all
+```
+
+Run extract only with coarse search filter:
+
+```bash
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage extract --search romans
+```
+
+Run transform and export from existing SQLite data:
+
+```bash
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage transform --db-path ./research.db
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage export --db-path ./research.db --output-dir ./output
+```
+
+Force checkpoint reset:
+
+```bash
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --restart --stage all
+```
+
+Use different public URL for emitted links:
+
+```bash
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --paperless-url http://127.0.0.1:8000/ --paperless-public-url https://paperless.example.com --stage export
+```
+
+## Outputs
+1. SQLite database at --db-path
+2. JSON shards in --output-dir
+3. manifest.json in --output-dir listing generated shard files
+
+## Resume Behavior
+1. Default behavior resumes using checkpoint records
+2. Use --restart to clear checkpoints and reprocess from scratch

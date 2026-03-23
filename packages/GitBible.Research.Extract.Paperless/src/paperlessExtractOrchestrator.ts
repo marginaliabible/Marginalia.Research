@@ -1,0 +1,59 @@
+import { PdfExtractor } from "@gitbible/research-extract-pdf";
+import type { IExtractor } from "@gitbible/research-extract";
+import { PaperlessClient, createPaperlessDocumentSource } from "@gitbible/research-load-paperless";
+import type { PageSink, PaperlessExtractCheckpointStore, PaperlessExtractRunResult } from "./types.js";
+
+const EXTRACT_STAGE = "extract";
+
+export interface PaperlessExtractOrchestratorOptions {
+  extractor?: IExtractor;
+}
+
+export class PaperlessExtractOrchestrator {
+  private readonly extractor: IExtractor;
+
+  public constructor(options?: PaperlessExtractOrchestratorOptions) {
+    this.extractor = options?.extractor ?? new PdfExtractor();
+  }
+
+  public async run(
+    client: PaperlessClient,
+    sink: PageSink,
+    checkpoints: PaperlessExtractCheckpointStore,
+  ): Promise<PaperlessExtractRunResult> {
+    const source = createPaperlessDocumentSource(client);
+    let processedDocuments = 0;
+    let skippedDocuments = 0;
+    let extractedPages = 0;
+
+    for await (const document of source.streamDocuments()) {
+      const alreadyDone = await checkpoints.hasCompleted(
+        document.sourceType,
+        document.id,
+        EXTRACT_STAGE,
+      );
+      if (alreadyDone) {
+        skippedDocuments += 1;
+        continue;
+      }
+
+      const bytes = await client.downloadDocument(document.id);
+      for await (const record of this.extractor.extract({
+        sourceDocumentId: document.id,
+        bytes,
+      })) {
+        await sink.upsertPage(record, document);
+        extractedPages += 1;
+      }
+
+      await checkpoints.markCompleted(document.sourceType, document.id, EXTRACT_STAGE);
+      processedDocuments += 1;
+    }
+
+    return {
+      processedDocuments,
+      skippedDocuments,
+      extractedPages,
+    };
+  }
+}

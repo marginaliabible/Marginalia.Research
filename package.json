@@ -1,0 +1,25 @@
+{
+  "name": "gitbible-research",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Monorepo for GitBible research pipeline packages and CLI tooling.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "node -e \"import('node:fs/promises').then(fs=>fs.rm('dist',{recursive:true,force:true}))\"",
+    "pack:dry-run": "npm run build && npm --workspaces --if-present publish --dry-run",
+    "typecheck": "tsc -b --pretty"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}

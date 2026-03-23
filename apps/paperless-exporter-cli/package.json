@@ -1,0 +1,53 @@
+{
+  "name": "@gitbible/paperless-exporter-cli",
+  "version": "0.1.0",
+  "private": false,
+  "description": "CLI for running the GitBible Paperless research pipeline end to end.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "README.md"
+  ],
+  "keywords": [
+    "bible",
+    "research",
+    "pipeline",
+    "paperless",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "paperless-exporter": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node ./dist/index.js"
+  },
+  "dependencies": {
+    "@gitbible/research-extract-pdf": "0.1.0",
+    "@gitbible/research-extract": "0.1.0",
+    "@gitbible/research-load-paperless": "0.1.0",
+    "@gitbible/research-load": "0.1.0",
+    "@gitbible/research-extract-paperless": "0.1.0",
+    "@gitbible/research-transform-paperless": "0.1.0",
+    "@gitbible/research-transform": "0.1.0"
+  }
+}
+

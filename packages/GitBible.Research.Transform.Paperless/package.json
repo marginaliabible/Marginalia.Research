@@ -1,0 +1,45 @@
+{
+  "name": "@gitbible/research-transform-paperless",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Paperless-specific transform and export orchestration for GitBible research pipelines.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "README.md"
+  ],
+  "keywords": [
+    "bible",
+    "research",
+    "pipeline",
+    "transform",
+    "paperless"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@gitbible/research-transform": "0.1.0",
+    "@gitbible/research-load-paperless": "0.1.0"
+  }
+}
+
