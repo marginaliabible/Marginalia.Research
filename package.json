@@ -22,6 +22,7 @@
   ],
   "scripts": {
     "build": "tsc -b",
+    "test": "npm run build && node --test tests/**/*.test.mjs",
     "clean": "node -e \"import('node:fs/promises').then(fs=>fs.rm('dist',{recursive:true,force:true}))\"",
     "pack:dry-run": "npm run build && npm --workspaces --if-present publish --dry-run",
     "typecheck": "tsc -b --pretty"

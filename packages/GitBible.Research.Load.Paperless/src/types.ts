@@ -6,7 +6,6 @@ export interface PaperlessClientOptions {
   baseUrl: string;
   apiToken: string;
   pageSize?: number;
-  search?: string;
 }
 
 export interface PaperlessDocument {

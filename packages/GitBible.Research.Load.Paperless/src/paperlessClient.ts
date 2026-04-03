@@ -9,17 +9,15 @@ export class PaperlessClient {
   private readonly baseUrl: string;
   private readonly token: string;
   private readonly pageSize: number;
-  private readonly search?: string;
 
   public constructor(options: PaperlessClientOptions) {
     this.baseUrl = stripTrailingSlash(options.baseUrl);
     this.token = options.apiToken;
     this.pageSize = options.pageSize ?? 100;
-    this.search = options.search;
   }
 
-  public async *streamDocuments(): AsyncIterable<PaperlessDocument> {
-    let nextUrl: string | null = this.buildDocumentsUrl();
+  public async *streamDocuments(options?: { query?: string }): AsyncIterable<PaperlessDocument> {
+    let nextUrl: string | null = this.buildDocumentsUrl(options?.query);
 
     while (nextUrl) {
       const page: PaperlessPageResponse = await this.fetchJson<PaperlessPageResponse>(nextUrl);
@@ -49,11 +47,11 @@ export class PaperlessClient {
     }, `write tag ${payload.tagId} to document ${docId}`);
   }
 
-  private buildDocumentsUrl(): string {
+  private buildDocumentsUrl(query?: string): string {
     const url = new URL(`${this.baseUrl}/api/documents/`);
     url.searchParams.set("page_size", String(this.pageSize));
-    if (this.search) {
-      url.searchParams.set("search", this.search);
+    if (query) {
+      url.searchParams.set("query", query);
     }
     return url.toString();
   }

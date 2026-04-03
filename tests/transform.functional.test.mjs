@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+import {
+  exportAdaptiveShards,
+  parseScriptureHits,
+} from "../packages/GitBible.Research.Transform/dist/index.js";
+
+test("parseScriptureHits expands verse ranges and preserves page attribution", () => {
+  const result = parseScriptureHits({
+    text: "Key passage: Romans 10:8-11.",
+    documentId: "doc-1",
+    pageNumber: 7,
+    title: "Romans Notes",
+  });
+
+  const refs = result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`);
+  assert.deepEqual(refs, ["ROM.10.8", "ROM.10.9", "ROM.10.10", "ROM.10.11"]);
+
+  for (const hit of result.hits) {
+    assert.equal(hit.documentId, "doc-1");
+    assert.equal(hit.pageNumber, 7);
+    assert.equal(hit.title, "Romans Notes");
+  }
+});
+
+test("parseScriptureHits collapses duplicate references on one page", () => {
+  const result = parseScriptureHits({
+    text: "Romans 10:9 appears twice here: Romans 10:9.",
+    documentId: "doc-2",
+    pageNumber: 2,
+  });
+
+  assert.equal(result.hits.length, 1);
+  assert.equal(result.hits[0]?.book, "ROM");
+  assert.equal(result.hits[0]?.chapter, 10);
+  assert.equal(result.hits[0]?.verse, 9);
+});
+
+test("parseScriptureHits handles Eph, 1 Cor, and II Th reference forms", () => {
+  const result = parseScriptureHits({
+    text: "Examples: Eph. 5:3; 1 Cor 9:11; II Th 3:6, 8, 9-13.",
+    documentId: "doc-3",
+    pageNumber: 4,
+  });
+
+  const refs = result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`);
+  assert.deepEqual(refs, [
+    "EPH.5.3",
+    "1CO.9.11",
+    "2TH.3.6",
+    "2TH.3.8",
+    "2TH.3.9",
+    "2TH.3.10",
+    "2TH.3.11",
+    "2TH.3.12",
+    "2TH.3.13",
+  ]);
+});
+
+test("parseScriptureHits supports additional two-letter abbreviations", () => {
+  const result = parseScriptureHits({
+    text: "Short forms: Ge 1:1; Ex 3:14; Ju 1:24; Re 22:21.",
+    documentId: "doc-4",
+    pageNumber: 3,
+  });
+
+  const refs = result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`);
+  assert.deepEqual(refs, ["GEN.1.1", "EXO.3.14", "JUD.1.24", "REV.22.21"]);
+});
+
+test("parseScriptureHits auto-supports roman numeral aliases from numeric aliases", () => {
+  const result = parseScriptureHits({
+    text: "Roman aliases: I Co 9:11; IIIJn 1:2; II Ti 3:16.",
+    documentId: "doc-5",
+    pageNumber: 8,
+  });
+
+  const refs = result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`);
+  assert.deepEqual(refs, ["1CO.9.11", "3JN.1.2", "2TI.3.16"]);
+});
+
+test("parseScriptureHits supports compact numeric aliases for numbered books", () => {
+  const result = parseScriptureHits({
+    text: "Compact forms: 1co 9:11; 2th 3:6; 3jn 1:2.",
+    documentId: "doc-6",
+    pageNumber: 9,
+  });
+
+  const refs = result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`);
+  assert.deepEqual(refs, ["1CO.9.11", "2TH.3.6", "3JN.1.2"]);
+});
+
+test("exportAdaptiveShards escalates to verse-level shards when thresholds are exceeded", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "gitbible-shards-"));
+
+  try {
+    const hits = [
+      {
+        book: "ROM",
+        chapter: 10,
+        verse: 8,
+        rawRef: "Romans 10:8",
+        documentId: "doc-1",
+        pageNumber: 1,
+        title: "Doc 1",
+      },
+      {
+        book: "ROM",
+        chapter: 10,
+        verse: 9,
+        rawRef: "Romans 10:9",
+        documentId: "doc-1",
+        pageNumber: 1,
+        title: "Doc 1",
+      },
+    ];
+
+    const manifest = await exportAdaptiveShards(hits, {
+      outputDir,
+      sourceMetadata: {
+        sourceType: "Paperless",
+        baseUrl: "https://paperless.example.com",
+        documentUrlTemplate: "{baseUrl}/api/documents/{documentId}/preview/#page={pageNumber}",
+      },
+      bookThresholdBytes: 1,
+      chapterThresholdBytes: 1,
+    });
+
+    assert.equal(manifest.shards.every((shard) => shard.scope === "verse"), true);
+    assert.deepEqual(
+      manifest.shards.map((shard) => shard.file).sort(),
+      ["ROM.10.8.json", "ROM.10.9.json"],
+    );
+
+    const configContent = await readFile(join(outputDir, "_config.json"), "utf8");
+    const config = JSON.parse(configContent);
+    assert.equal(config.source.sourceType, "Paperless");
+    assert.equal(config.source.baseUrl, "https://paperless.example.com");
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});

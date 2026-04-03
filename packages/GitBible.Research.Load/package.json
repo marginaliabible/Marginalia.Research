@@ -2,7 +2,7 @@
   "name": "@gitbible/research-load",
   "version": "0.1.0",
   "private": false,
-  "description": "Load-stage contracts and orchestration primitives for GitBible research pipelines.",
+  "description": "Load-stage contracts and shared types for GitBible research pipelines.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

@@ -8,7 +8,3 @@ export interface ExtractInput {
   sourceDocumentId: string;
   bytes: Uint8Array;
 }
-
-export interface ExtractResult {
-  records: ExtractionRecord[];
-}

@@ -20,8 +20,9 @@ export class PaperlessExtractOrchestrator {
     client: PaperlessClient,
     sink: PageSink,
     checkpoints: PaperlessExtractCheckpointStore,
+    options?: { query?: string },
   ): Promise<PaperlessExtractRunResult> {
-    const source = createPaperlessDocumentSource(client);
+    const source = createPaperlessDocumentSource(client, options);
     let processedDocuments = 0;
     let skippedDocuments = 0;
     let extractedPages = 0;

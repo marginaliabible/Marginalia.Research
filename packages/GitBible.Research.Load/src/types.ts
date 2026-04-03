@@ -8,11 +8,6 @@ export interface DocumentMeta {
   originalFileName?: string;
 }
 
-export interface ProcessingContext {
-  stage: string;
-  startedAt: Date;
-}
-
 export interface LoadResult {
   processed: number;
   skipped: number;

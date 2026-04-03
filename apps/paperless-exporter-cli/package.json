@@ -50,10 +50,7 @@
     "start": "node ./dist/index.js"
   },
   "dependencies": {
-    "@gitbible/research-extract-pdf": "0.1.0",
-    "@gitbible/research-extract": "0.1.0",
     "@gitbible/research-load-paperless": "0.1.0",
-    "@gitbible/research-load": "0.1.0",
     "@gitbible/research-extract-paperless": "0.1.0",
     "@gitbible/research-transform-paperless": "0.1.0",
     "@gitbible/research-transform": "0.1.0"

@@ -2,7 +2,7 @@
   "name": "@gitbible/research-extract",
   "version": "0.1.0",
   "private": false,
-  "description": "Core extraction contracts and collection primitives for GitBible research pipelines.",
+  "description": "Core extraction contracts and shared types for GitBible research pipelines.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

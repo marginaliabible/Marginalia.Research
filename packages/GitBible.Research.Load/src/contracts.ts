@@ -8,7 +8,3 @@ export interface ICheckpointStore {
   hasCompleted(sourceType: string, docId: string, stage: string): Promise<boolean>;
   markCompleted(sourceType: string, docId: string, stage: string): Promise<void>;
 }
-
-export interface IDocumentProcessor {
-  process(document: DocumentMeta): Promise<void>;
-}

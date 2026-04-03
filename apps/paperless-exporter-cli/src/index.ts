@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 
-import { PaperlessClient } from "@gitbible/research-load-paperless";
+import { PAPERLESS_SOURCE_TYPE, PaperlessClient } from "@gitbible/research-load-paperless";
 import { PaperlessExtractOrchestrator } from "@gitbible/research-extract-paperless";
+import { PaperlessTransformOrchestrator } from "@gitbible/research-transform-paperless";
 import {
-	PaperlessExportOrchestrator,
-	PaperlessTransformOrchestrator,
-} from "@gitbible/research-transform-paperless";
-import {
+	exportAdaptiveShards,
 	SqliteCheckpointStore,
 	SqliteResearchRepository,
 	openResearchDatabase,
@@ -20,7 +18,7 @@ interface CliOptions {
 	outputDir: string;
 	stage: "load" | "extract" | "transform" | "export" | "all";
 	resume: boolean;
-	search?: string;
+	query: string | undefined;
 	bookThresholdBytes: number;
 	chapterThresholdBytes: number;
 }
@@ -33,7 +31,6 @@ async function main(): Promise<void> {
 	const client = new PaperlessClient({
 		baseUrl: options.paperlessUrl,
 		apiToken: options.apiToken,
-		search: options.search,
 	});
 
 	const shouldRunExtract =
@@ -55,6 +52,7 @@ async function main(): Promise<void> {
 				},
 			},
 			checkpoints,
+			{ query: options.query },
 		);
 
 		console.log(
@@ -69,13 +67,17 @@ async function main(): Promise<void> {
 	}
 
 	if (shouldRunExport) {
-		const exportOrchestrator = new PaperlessExportOrchestrator({
-			paperlessPublicUrl: options.paperlessPublicUrl,
+		const hits = repository.listVerseHits(PAPERLESS_SOURCE_TYPE);
+		const manifest = await exportAdaptiveShards(hits, {
 			outputDir: options.outputDir,
+			sourceMetadata: {
+				sourceType: PAPERLESS_SOURCE_TYPE,
+				baseUrl: options.paperlessPublicUrl,
+				documentUrlTemplate: "{baseUrl}/api/documents/{documentId}/preview/#page={pageNumber}",
+			},
 			bookThresholdBytes: options.bookThresholdBytes,
 			chapterThresholdBytes: options.chapterThresholdBytes,
 		});
-		const manifest = await exportOrchestrator.run(repository);
 		console.log(`Exported ${manifest.shards.length} shard files.`);
 	}
 
@@ -125,7 +127,7 @@ function parseCliOptions(args: string[]): CliOptions {
 		outputDir: map.get("--output-dir") ?? "./output",
 		stage: stageRaw,
 		resume,
-		search: map.get("--search"),
+		query: map.get("--query"),
 		bookThresholdBytes: toPositiveInt(map.get("--book-threshold"), 500_000),
 		chapterThresholdBytes: toPositiveInt(map.get("--chapter-threshold"), 100_000),
 	};

@@ -1,6 +1,6 @@
 # @gitbible/research-load
 
-Load-stage contracts and orchestration primitives for GitBible research pipelines.
+Load-stage contracts and shared types for GitBible research pipelines.
 
 ## Install
 
@@ -11,8 +11,7 @@ npm install @gitbible/research-load
 ## Includes
 
 1. Load contracts
-2. Load orchestrator
-3. Shared load-stage types
+2. Shared load-stage types
 
 ## Runtime
 

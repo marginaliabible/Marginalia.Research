@@ -1,6 +1,6 @@
 # @gitbible/research-extract
 
-Core extraction contracts and collection primitives for GitBible research pipelines.
+Core extraction contracts and types for GitBible research pipelines.
 
 ## Install
 
@@ -11,8 +11,7 @@ npm install @gitbible/research-extract
 ## Includes
 
 1. Extraction contracts
-2. Collection helpers
-3. Shared extract-stage types
+2. Shared extract-stage types
 
 ## Runtime
 

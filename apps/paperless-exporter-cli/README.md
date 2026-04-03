@@ -62,16 +62,13 @@ Default: all
 Note:
 In current implementation, stage load behaves like extract for pipeline startup.
 
-7. --search
-Coarse Paperless search query passed to the API
-
-8. --book-threshold
+7. --book-threshold
 Book shard split threshold in bytes (default 500000)
 
-9. --chapter-threshold
+8. --chapter-threshold
 Chapter shard split threshold in bytes (default 100000)
 
-10. --restart
+9. --restart
 Clears checkpoint state before run
 
 ## Common Examples
@@ -79,12 +76,6 @@ Run full pipeline with local Paperless:
 
 ```bash
 node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage all
-```
-
-Run extract only with coarse search filter:
-
-```bash
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage extract --search romans
 ```
 
 Run transform and export from existing SQLite data:

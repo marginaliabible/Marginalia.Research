@@ -2,7 +2,7 @@
   "name": "@gitbible/research-transform-paperless",
   "version": "0.1.0",
   "private": false,
-  "description": "Paperless-specific transform and export orchestration for GitBible research pipelines.",
+  "description": "Paperless-specific transform orchestration for GitBible research pipelines.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

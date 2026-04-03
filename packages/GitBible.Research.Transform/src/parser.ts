@@ -4,7 +4,7 @@ import type { ParseCandidate, ParsedPageResult, VerseHit, VerseRef } from "./typ
 
 const BOOK_PATTERN = getBookAliasPattern();
 const REF_PATTERN = new RegExp(
-  `\\b(${BOOK_PATTERN})\\s+(\\d{1,3}):(\\d{1,3}(?:\\s*[-,]\\s*\\d{1,3})*)`,
+  `\\b(${BOOK_PATTERN})\\.?\\s+(\\d{1,3}):(\\d{1,3}(?:\\s*[-,]\\s*\\d{1,3})*)`,
   "gi",
 );
 
