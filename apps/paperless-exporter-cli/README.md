@@ -9,7 +9,7 @@ This CLI runs a Paperless research pipeline with staged execution:
 ## Prerequisites
 1. Node 22 or newer
 2. npm install completed in the workspace
-3. A Paperless API token
+3. A Paperless API token (From paperless web UI: User Profile > My Profile > API Auth Token)
 
 ## Build
 From the repository root:
@@ -22,13 +22,7 @@ npm run build
 From the repository root:
 
 ```bash
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN
-```
-
-Or after build, using the app package script:
-
-```bash
-npm --workspace @gitbible/paperless-exporter-cli run start -- --api-token YOUR_TOKEN
+npx paperless-exporter --api-token YOUR_TOKEN
 ```
 
 ## Environment Variables
@@ -80,38 +74,38 @@ Clears checkpoint state before run
 Run full pipeline with local Paperless:
 
 ```bash
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage all
+npx paperless-exporter --api-token YOUR_TOKEN --stage all
 ```
 
 Run transform and export from existing SQLite data:
 
 ```bash
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage transform --db-path ./research.db
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --stage export --db-path ./research.db --output-dir ./output
+npx paperless-exporter --api-token YOUR_TOKEN --stage transform --db-path ./research.db
+npx paperless-exporter --api-token YOUR_TOKEN --stage export --db-path ./research.db --output-dir ./output
 ```
 
 Force checkpoint reset:
 
 ```bash
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --restart --stage all
+npx paperless-exporter --api-token YOUR_TOKEN --restart --stage all
 ```
 
 Limit extraction to documents matching a free-text query:
 
 ```bash
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --query "Hello World"
+npx paperless-exporter --api-token YOUR_TOKEN --query "Hello World"
 ```
 
 Limit extraction to documents with a specific tag:
 
 ```bash
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --query "tag:HelloWorld"
+npx paperless-exporter --api-token YOUR_TOKEN --query "tag:HelloWorld"
 ```
 
 Use different public URL for emitted links:
 
 ```bash
-node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --paperless-url http://127.0.0.1:8000/ --paperless-public-url https://paperless.example.com --stage export
+npx paperless-exporter --api-token YOUR_TOKEN --paperless-url http://127.0.0.1:8000/ --paperless-public-url https://paperless.example.com --stage export
 ```
 
 ## Outputs
