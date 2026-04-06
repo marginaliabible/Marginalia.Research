@@ -20,12 +20,12 @@ test("PaperlessTransformOrchestrator transforms only Paperless pages", async () 
     const repository = new SqliteResearchRepository(db);
 
     const paperlessPageId = repository.upsertPage(
-      { sourceDocumentId: "p-1", pageNumber: 1, text: "Romans 10:9" },
+      { documentId: "p-1", pageNumber: 1, text: "Romans 10:9" },
       { id: "p-1", sourceType: PAPERLESS_SOURCE_TYPE, title: "Paperless Doc" },
     );
 
     repository.upsertPage(
-      { sourceDocumentId: "x-1", pageNumber: 1, text: "Romans 10:8" },
+      { documentId: "x-1", pageNumber: 1, text: "Romans 10:8" },
       { id: "x-1", sourceType: "Other", title: "Other Doc" },
     );
 

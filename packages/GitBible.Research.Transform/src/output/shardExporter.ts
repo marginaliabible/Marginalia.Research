@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { StoredVerseHit } from "../storage/sqlite/repository.js";
 
 export interface Occurrence {
-  sourceDocumentId: string;
+  documentId: string;
   page: number;
   title: string;
 }
@@ -116,7 +116,7 @@ function foldHits(hits: StoredVerseHit[]): VerseEntry[] {
     }
 
     current.occurrences.push({
-      sourceDocumentId: hit.documentId,
+      documentId: hit.documentId,
       page: hit.pageNumber,
       title: hit.title,
     });

@@ -23,12 +23,12 @@ test("PaperlessExtractOrchestrator processes non-completed docs and tracks count
   const extractor = {
     async *extract(input) {
       yield {
-        sourceDocumentId: input.sourceDocumentId,
+        documentId: input.documentId,
         pageNumber: 1,
         text: "Romans 10:9",
       };
       yield {
-        sourceDocumentId: input.sourceDocumentId,
+        documentId: input.documentId,
         pageNumber: 2,
         text: "Romans 10:10",
       };

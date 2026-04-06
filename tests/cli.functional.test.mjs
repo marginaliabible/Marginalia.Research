@@ -49,7 +49,7 @@ test("CLI transform stage processes pages and --restart clears checkpoints", asy
     const checkpoints = new SqliteCheckpointStore(db);
 
     repository.upsertPage(
-      { sourceDocumentId: "doc-1", pageNumber: 1, text: "Romans 10:9" },
+      { documentId: "doc-1", pageNumber: 1, text: "Romans 10:9" },
       { id: "doc-1", sourceType: PAPERLESS_SOURCE_TYPE, title: "Doc 1" },
     );
     await checkpoints.markCompleted(PAPERLESS_SOURCE_TYPE, "doc-1", "extract");
@@ -94,7 +94,7 @@ test("CLI export stage uses threshold flags to escalate shard scope", async () =
     const repository = new SqliteResearchRepository(db);
 
     repository.upsertPage(
-      { sourceDocumentId: "doc-2", pageNumber: 1, text: "Romans 10:8,9" },
+      { documentId: "doc-2", pageNumber: 1, text: "Romans 10:8,9" },
       { id: "doc-2", sourceType: PAPERLESS_SOURCE_TYPE, title: "Doc 2" },
     );
     db.close();

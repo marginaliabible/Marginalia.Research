@@ -38,12 +38,12 @@ test("SqliteResearchRepository upserts pages and replaces verse hits per page", 
     const repository = new SqliteResearchRepository(db);
 
     const pageId = repository.upsertPage(
-      { sourceDocumentId: "doc-1", pageNumber: 3, text: "Initial text" },
+      { documentId: "doc-1", pageNumber: 3, text: "Initial text" },
       { id: "doc-1", sourceType: "Paperless", title: "Doc One" },
     );
 
     repository.upsertPage(
-      { sourceDocumentId: "doc-1", pageNumber: 3, text: "Updated text" },
+      { documentId: "doc-1", pageNumber: 3, text: "Updated text" },
       { id: "doc-1", sourceType: "Paperless", title: "Doc One" },
     );
 

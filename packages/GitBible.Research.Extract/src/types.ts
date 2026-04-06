@@ -1,10 +1,10 @@
 export interface ExtractionRecord {
-  sourceDocumentId: string;
+  documentId: string;
   pageNumber: number;
   text: string;
 }
 
 export interface ExtractInput {
-  sourceDocumentId: string;
+  documentId: string;
   bytes: Uint8Array;
 }

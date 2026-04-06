@@ -40,7 +40,7 @@ export class PaperlessExtractOrchestrator {
 
       const bytes = await client.downloadDocument(document.id);
       for await (const record of this.extractor.extract({
-        sourceDocumentId: document.id,
+        documentId: document.id,
         bytes,
       })) {
         await sink.upsertPage(record, document);

@@ -29,7 +29,7 @@ export class PdfExtractor implements IExtractor {
           .trim();
 
         yield {
-          sourceDocumentId: input.sourceDocumentId,
+          documentId: input.documentId,
           pageNumber,
           text,
         };
