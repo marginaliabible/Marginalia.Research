@@ -115,9 +115,10 @@ node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --paperl
 ```
 
 ## Outputs
-1. SQLite database at --db-path
-2. JSON shards in --output-dir
+1. config.json in --output-dir with source metadata
+2. documents.json in --output-dir listing all processed documents
 3. manifest.json in --output-dir listing generated shard files
+4. JSON shards in --output-dir/references/
 
 ## Resume Behavior
 1. Default behavior resumes using checkpoint records

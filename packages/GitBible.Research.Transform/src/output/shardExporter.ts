@@ -41,6 +41,8 @@ export async function exportAdaptiveShards(
   options: ShardExporterOptions,
 ): Promise<ExportManifest> {
   await mkdir(options.outputDir, { recursive: true });
+  const shardsDir = join(options.outputDir, "references");
+  await mkdir(shardsDir, { recursive: true });
 
   const entries = foldHits(hits);
   const groupedByBook = groupBy(entries, (entry) => entry.ref.split(".")[0] ?? "UNK");
@@ -55,7 +57,7 @@ export async function exportAdaptiveShards(
     const bookPayload = JSON.stringify(bookEntries, null, 2);
 
     if (Buffer.byteLength(bookPayload, "utf8") <= options.bookThresholdBytes) {
-      await writeFile(join(options.outputDir, bookFile), bookPayload, "utf8");
+      await writeFile(join(shardsDir, bookFile), bookPayload, "utf8");
       manifest.shards.push({ file: bookFile, scope: "book", refPrefix: book });
       continue;
     }
@@ -65,21 +67,21 @@ export async function exportAdaptiveShards(
       const chapterFile = `${book}.${chapter}.json`;
       const chapterPayload = JSON.stringify(chapterEntries, null, 2);
       if (Buffer.byteLength(chapterPayload, "utf8") <= options.chapterThresholdBytes) {
-        await writeFile(join(options.outputDir, chapterFile), chapterPayload, "utf8");
+        await writeFile(join(shardsDir, chapterFile), chapterPayload, "utf8");
         manifest.shards.push({ file: chapterFile, scope: "chapter", refPrefix: `${book}.${chapter}` });
         continue;
       }
 
       for (const verseEntry of chapterEntries) {
         const verseFile = `${verseEntry.ref}.json`;
-        await writeFile(join(options.outputDir, verseFile), JSON.stringify([verseEntry], null, 2), "utf8");
+        await writeFile(join(shardsDir, verseFile), JSON.stringify([verseEntry], null, 2), "utf8");
         manifest.shards.push({ file: verseFile, scope: "verse", refPrefix: verseEntry.ref });
       }
     }
   }
 
   await writeFile(
-    join(options.outputDir, "_config.json"),
+    join(options.outputDir, "config.json"),
     JSON.stringify(
       {
         generatedAt: manifest.generatedAt,

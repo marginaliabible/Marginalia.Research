@@ -140,7 +140,7 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
       ["ROM.10.8.json", "ROM.10.9.json"],
     );
 
-    const configContent = await readFile(join(outputDir, "_config.json"), "utf8");
+    const configContent = await readFile(join(outputDir, "config.json"), "utf8");
     const config = JSON.parse(configContent);
     assert.equal(config.source.sourceType, "Paperless");
     assert.equal(config.source.baseUrl, "https://paperless.example.com");
