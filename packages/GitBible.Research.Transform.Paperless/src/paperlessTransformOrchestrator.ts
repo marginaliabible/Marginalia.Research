@@ -15,8 +15,12 @@ export class PaperlessTransformOrchestrator {
     // reserved
   }
 
-  public async run(repository: SqliteResearchRepository): Promise<PaperlessTransformResult> {
+  public async run(
+    repository: SqliteResearchRepository,
+    options?: { onPage?: (processed: number, total: number) => void },
+  ): Promise<PaperlessTransformResult> {
     const pages = repository.listPages(PAPERLESS_SOURCE_TYPE);
+    let processed = 0;
     for (const page of pages) {
       const parsed = parseScriptureHits({
         text: page.text,
@@ -24,6 +28,8 @@ export class PaperlessTransformOrchestrator {
         pageNumber: page.pageNumber,
       });
       repository.replaceVerseHitsForPage(page.id, parsed.hits);
+      processed += 1;
+      options?.onPage?.(processed, pages.length);
     }
 
     return {

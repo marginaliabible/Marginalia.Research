@@ -50,10 +50,10 @@
     "start": "node ./dist/index.js"
   },
   "dependencies": {
-    "@gitbible/research-load-paperless": "0.1.0",
     "@gitbible/research-extract-paperless": "0.1.0",
+    "@gitbible/research-load-paperless": "0.1.0",
+    "@gitbible/research-transform": "0.1.0",
     "@gitbible/research-transform-paperless": "0.1.0",
-    "@gitbible/research-transform": "0.1.0"
+    "ora": "^8.2.0"
   }
 }
-

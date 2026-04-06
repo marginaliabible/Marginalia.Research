@@ -5,6 +5,12 @@ export interface PageSink {
   upsertPage(record: ExtractionRecord, document: PaperlessDocumentMeta): Promise<void>;
 }
 
+export interface PaperlessExtractRunOptions {
+  query?: string;
+  onDocumentStart?: (document: PaperlessDocumentMeta) => void;
+  onDocumentComplete?: (document: PaperlessDocumentMeta, pageCount: number) => void;
+}
+
 export interface PaperlessExtractRunResult {
   processedDocuments: number;
   skippedDocuments: number;

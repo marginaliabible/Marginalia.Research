@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import ora from "ora";
 import { PAPERLESS_SOURCE_TYPE, PaperlessClient } from "@gitbible/research-load-paperless";
 import { PaperlessExtractOrchestrator } from "@gitbible/research-extract-paperless";
 import { PaperlessTransformOrchestrator } from "@gitbible/research-transform-paperless";
@@ -44,17 +45,32 @@ async function main(): Promise<void> {
 
 	if (shouldRunExtract) {
 		const extract = new PaperlessExtractOrchestrator();
+		const spinner = ora("Extract: connecting to Paperless...").start();
+		let extractedPages = 0;
+		let processedDocs = 0;
+
 		const extractResult = await extract.run(
 			client,
 			{
 				async upsertPage(record, document): Promise<void> {
 					repository.upsertPage(record, document);
+					extractedPages += 1;
+					spinner.text = `Extract: '${document.title}' — ${processedDocs} docs, ${extractedPages} pages`;
 				},
 			},
 			checkpoints,
-			{ query: options.query },
+			{
+				query: options.query,
+				onDocumentStart(document) {
+					spinner.text = `Extract: '${document.title}'...`;
+				},
+				onDocumentComplete(_document, _pageCount) {
+					processedDocs += 1;
+				},
+			},
 		);
 
+		spinner.stop();
 		console.log(
 			`Extracted ${extractResult.extractedPages} pages from ${extractResult.processedDocuments} documents (${extractResult.skippedDocuments} skipped).`,
 		);
@@ -62,11 +78,21 @@ async function main(): Promise<void> {
 
 	if (shouldRunTransform) {
 		const transform = new PaperlessTransformOrchestrator();
-		const transformResult = await transform.run(repository);
+		const spinner = ora("Transform: loading pages...").start();
+
+		const transformResult = await transform.run(repository, {
+			onPage(processed, total) {
+				spinner.text = `Transform: ${processed}/${total} pages`;
+			},
+		});
+
+		spinner.stop();
 		console.log(`Transformed ${transformResult.transformedPages} pages into verse hits.`);
 	}
 
 	if (shouldRunExport) {
+		const spinner = ora("Export: writing shards...").start();
+
 		const hits = repository.listVerseHits(PAPERLESS_SOURCE_TYPE);
 		const documents = repository.listDocuments(PAPERLESS_SOURCE_TYPE);
 		const manifest = await exportAdaptiveShards(hits, documents, {
@@ -79,6 +105,8 @@ async function main(): Promise<void> {
 			bookThresholdBytes: options.bookThresholdBytes,
 			chapterThresholdBytes: options.chapterThresholdBytes,
 		});
+
+		spinner.stop();
 		console.log(`Exported ${manifest.shards.length} shard files.`);
 	}
 

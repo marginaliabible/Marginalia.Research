@@ -1,7 +1,7 @@
 import { PdfExtractor } from "@gitbible/research-extract-pdf";
 import type { IExtractor } from "@gitbible/research-extract";
 import { PaperlessClient, createPaperlessDocumentSource } from "@gitbible/research-load-paperless";
-import type { PageSink, PaperlessExtractCheckpointStore, PaperlessExtractRunResult } from "./types.js";
+import type { PageSink, PaperlessExtractCheckpointStore, PaperlessExtractRunOptions, PaperlessExtractRunResult } from "./types.js";
 
 const EXTRACT_STAGE = "extract";
 
@@ -20,7 +20,7 @@ export class PaperlessExtractOrchestrator {
     client: PaperlessClient,
     sink: PageSink,
     checkpoints: PaperlessExtractCheckpointStore,
-    options?: { query?: string },
+    options?: PaperlessExtractRunOptions,
   ): Promise<PaperlessExtractRunResult> {
     const source = createPaperlessDocumentSource(client, options);
     let processedDocuments = 0;
@@ -38,6 +38,9 @@ export class PaperlessExtractOrchestrator {
         continue;
       }
 
+      options?.onDocumentStart?.(document);
+      let documentPages = 0;
+
       const bytes = await client.downloadDocument(document.id);
       for await (const record of this.extractor.extract({
         documentId: document.id,
@@ -45,10 +48,12 @@ export class PaperlessExtractOrchestrator {
       })) {
         await sink.upsertPage(record, document);
         extractedPages += 1;
+        documentPages += 1;
       }
 
       await checkpoints.markCompleted(document.sourceType, document.id, EXTRACT_STAGE);
       processedDocuments += 1;
+      options?.onDocumentComplete?.(document, documentPages);
     }
 
     return {
