@@ -119,7 +119,11 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
       },
     ];
 
-    const manifest = await exportAdaptiveShards(hits, {
+    const documents = [
+      { documentId: "doc-1", title: "Doc 1" },
+    ];
+
+    const manifest = await exportAdaptiveShards(hits, documents, {
       outputDir,
       sourceMetadata: {
         sourceType: "Paperless",
@@ -140,6 +144,12 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
     const config = JSON.parse(configContent);
     assert.equal(config.source.sourceType, "Paperless");
     assert.equal(config.source.baseUrl, "https://paperless.example.com");
+
+    const docsContent = await readFile(join(outputDir, "documents.json"), "utf8");
+    const docs = JSON.parse(docsContent);
+    assert.equal(docs.length, 1);
+    assert.equal(docs[0].documentId, "doc-1");
+    assert.equal(docs[0].title, "Doc 1");
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

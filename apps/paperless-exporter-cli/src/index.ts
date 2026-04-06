@@ -68,7 +68,8 @@ async function main(): Promise<void> {
 
 	if (shouldRunExport) {
 		const hits = repository.listVerseHits(PAPERLESS_SOURCE_TYPE);
-		const manifest = await exportAdaptiveShards(hits, {
+		const documents = repository.listDocuments(PAPERLESS_SOURCE_TYPE);
+		const manifest = await exportAdaptiveShards(hits, documents, {
 			outputDir: options.outputDir,
 			sourceMetadata: {
 				sourceType: PAPERLESS_SOURCE_TYPE,

@@ -21,6 +21,11 @@ export interface StoredVerseHit {
   title: string;
 }
 
+export interface StoredDocument {
+  documentId: string;
+  title: string;
+}
+
 export class SqliteResearchRepository {
   private readonly upsertDocumentStmt;
   private readonly upsertPageStmt;
@@ -169,6 +174,30 @@ export class SqliteResearchRepository {
       rawRef: String(row.rawRef ?? ""),
       documentId: String(row.documentId ?? ""),
       pageNumber: Number(row.pageNumber),
+      title: String(row.title ?? ""),
+    }));
+  }
+
+  public listDocuments(sourceType?: string): StoredDocument[] {
+    const query = sourceType
+      ? `
+      SELECT d.doc_id AS documentId, d.title
+      FROM source_documents d
+      WHERE d.source_type = ?
+      ORDER BY d.doc_id;
+    `
+      : `
+      SELECT d.doc_id AS documentId, d.title
+      FROM source_documents d
+      ORDER BY d.doc_id;
+    `;
+
+    const stmt = this.db.prepare(query);
+    const rows = (sourceType ? stmt.all(sourceType) : stmt.all()) as unknown as Array<
+      Record<string, unknown>
+    >;
+    return rows.map((row) => ({
+      documentId: String(row.documentId ?? ""),
       title: String(row.title ?? ""),
     }));
   }

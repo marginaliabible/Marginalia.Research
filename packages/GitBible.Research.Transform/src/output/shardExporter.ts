@@ -1,11 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { StoredVerseHit } from "../storage/sqlite/repository.js";
+import type { StoredDocument, StoredVerseHit } from "../storage/sqlite/repository.js";
 
 export interface Occurrence {
   documentId: string;
   page: number;
-  title: string;
 }
 
 export interface VerseEntry {
@@ -38,6 +37,7 @@ export interface ExportManifest {
 
 export async function exportAdaptiveShards(
   hits: StoredVerseHit[],
+  documents: StoredDocument[],
   options: ShardExporterOptions,
 ): Promise<ExportManifest> {
   await mkdir(options.outputDir, { recursive: true });
@@ -92,6 +92,7 @@ export async function exportAdaptiveShards(
   );
 
   await writeFile(join(options.outputDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
+  await writeFile(join(options.outputDir, "documents.json"), JSON.stringify(documents, null, 2), "utf8");
   return manifest;
 }
 
@@ -118,7 +119,6 @@ function foldHits(hits: StoredVerseHit[]): VerseEntry[] {
     current.occurrences.push({
       documentId: hit.documentId,
       page: hit.pageNumber,
-      title: hit.title,
     });
   }
 
