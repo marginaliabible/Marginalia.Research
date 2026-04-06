@@ -43,7 +43,7 @@
     }
   },
   "bin": {
-    "paperless-exporter": "dist/index.js"
+    "paperless-exporter": "dist/cli.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
