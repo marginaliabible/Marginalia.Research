@@ -48,32 +48,46 @@ async function main(): Promise<void> {
 		const spinner = ora("Extract: connecting to Paperless...").start();
 		let extractedPages = 0;
 		let processedDocs = 0;
+		let skipCurrent = false;
+		let currentDocTitle = "";
 
-		const extractResult = await extract.run(
-			client,
-			{
-				async upsertPage(record, document): Promise<void> {
-					repository.upsertPage(record, document);
-					extractedPages += 1;
-					spinner.text = `Extract: '${document.title}' — ${processedDocs} docs, ${extractedPages} pages`;
-				},
-			},
-			checkpoints,
-			{
-				query: options.query,
-				onDocumentStart(document) {
-					spinner.text = `Extract: '${document.title}'...`;
-				},
-				onDocumentComplete(_document, _pageCount) {
-					processedDocs += 1;
-				},
-			},
-		);
+		const cleanupStdin = setupSkipKeyListener(() => {
+			skipCurrent = true;
+			spinner.text = `Extract: skipping '${currentDocTitle}'...`;
+		});
 
-		spinner.stop();
-		console.log(
-			`Extracted ${extractResult.extractedPages} pages from ${extractResult.processedDocuments} documents (${extractResult.skippedDocuments} skipped).`,
-		);
+		try {
+			const extractResult = await extract.run(
+				client,
+				{
+					async upsertPage(record, document): Promise<void> {
+						repository.upsertPage(record, document);
+						extractedPages += 1;
+						spinner.text = `Extract: '${document.title}' — ${processedDocs} docs, ${extractedPages} pages`;
+					},
+				},
+				checkpoints,
+				{
+					query: options.query,
+					onDocumentStart(document) {
+						skipCurrent = false;
+						currentDocTitle = document.title;
+						spinner.text = `Extract: '${document.title}'... [s = skip]`;
+					},
+					onDocumentComplete(_document, _pageCount) {
+						processedDocs += 1;
+					},
+					shouldSkipCurrentDocument: () => skipCurrent,
+				},
+			);
+
+			spinner.stop();
+			console.log(
+				`Extracted ${extractResult.extractedPages} pages from ${extractResult.processedDocuments} documents (${extractResult.skippedDocuments} skipped).`,
+			);
+		} finally {
+			cleanupStdin();
+		}
 	}
 
 	if (shouldRunTransform) {
@@ -173,6 +187,36 @@ function toPositiveInt(value: string | undefined, fallback: number): number {
 	}
 
 	return parsed;
+}
+
+function setupSkipKeyListener(onSkip: () => void): () => void {
+	const stdin = process.stdin;
+	if (!stdin.isTTY) {
+		return () => {};
+	}
+
+	stdin.setRawMode(true);
+	stdin.resume();
+
+	const listener = (key: Buffer): void => {
+		const char = key.toString();
+		if (char === "s" || char === "S") {
+			onSkip();
+		} else if (char === "\u0003") {
+			// Ctrl+C — restore terminal and exit
+			stdin.setRawMode(false);
+			stdin.pause();
+			process.exit(1);
+		}
+	};
+
+	stdin.on("data", listener);
+
+	return () => {
+		stdin.off("data", listener);
+		stdin.setRawMode(false);
+		stdin.pause();
+	};
 }
 
 main().catch((error: unknown) => {

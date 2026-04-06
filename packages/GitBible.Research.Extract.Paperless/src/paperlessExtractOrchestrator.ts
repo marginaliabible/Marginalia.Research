@@ -40,6 +40,7 @@ export class PaperlessExtractOrchestrator {
 
       options?.onDocumentStart?.(document);
       let documentPages = 0;
+      let manuallySkipped = false;
 
       const bytes = await client.downloadDocument(document.id);
       for await (const record of this.extractor.extract({
@@ -49,6 +50,14 @@ export class PaperlessExtractOrchestrator {
         await sink.upsertPage(record, document);
         extractedPages += 1;
         documentPages += 1;
+        if (options?.shouldSkipCurrentDocument?.()) {
+          manuallySkipped = true;
+          break;
+        }
+      }
+
+      if (manuallySkipped) {
+        continue;
       }
 
       await checkpoints.markCompleted(document.sourceType, document.id, EXTRACT_STAGE);

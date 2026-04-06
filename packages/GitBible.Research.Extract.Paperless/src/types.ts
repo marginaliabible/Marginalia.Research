@@ -9,6 +9,7 @@ export interface PaperlessExtractRunOptions {
   query?: string;
   onDocumentStart?: (document: PaperlessDocumentMeta) => void;
   onDocumentComplete?: (document: PaperlessDocumentMeta, pageCount: number) => void;
+  shouldSkipCurrentDocument?: () => boolean;
 }
 
 export interface PaperlessExtractRunResult {
