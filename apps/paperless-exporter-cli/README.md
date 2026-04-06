@@ -68,7 +68,12 @@ Book shard split threshold in bytes (default 500000)
 8. --chapter-threshold
 Chapter shard split threshold in bytes (default 100000)
 
-9. --restart
+9. --query
+Optional full-text search query forwarded to Paperless when fetching documents.
+Limits extraction to matching documents only.
+Supports free-text (e.g. "Hello World") and Paperless filter syntax (e.g. "tag:HelloWorld").
+
+10. --restart
 Clears checkpoint state before run
 
 ## Common Examples
@@ -89,6 +94,18 @@ Force checkpoint reset:
 
 ```bash
 node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --restart --stage all
+```
+
+Limit extraction to documents matching a free-text query:
+
+```bash
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --query "Hello World"
+```
+
+Limit extraction to documents with a specific tag:
+
+```bash
+node ./apps/paperless-exporter-cli/dist/index.js --api-token YOUR_TOKEN --query "tag:HelloWorld"
 ```
 
 Use different public URL for emitted links:
