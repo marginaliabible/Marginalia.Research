@@ -12,7 +12,6 @@ npm install @gitbible/research-load-paperless
 
 1. Paperless API client
 2. Paperless document-source helpers (supports `query`, `tags`, and `excludeTags` filtering)
-3. Link generation utilities
 
 ## Runtime
 
