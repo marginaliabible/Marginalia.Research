@@ -7,6 +7,8 @@ export interface PageSink {
 
 export interface PaperlessExtractRunOptions {
   query?: string;
+  tags?: string[];
+  excludeTags?: string[];
   onDocumentStart?: (document: PaperlessDocumentMeta) => void;
   onDocumentComplete?: (document: PaperlessDocumentMeta, pageCount: number) => void;
   shouldSkipCurrentDocument?: () => boolean;

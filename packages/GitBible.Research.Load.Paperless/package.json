@@ -47,7 +47,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@gitbible/research-load": "0.1.0"
+    "@gitbible/research-load": "0.1.0",
+    "undici": "^8.0.2"
   }
 }
-

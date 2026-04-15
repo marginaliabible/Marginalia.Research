@@ -65,9 +65,19 @@ Chapter shard split threshold in bytes (default 100000)
 9. --query
 Optional full-text search query forwarded to Paperless when fetching documents.
 Limits extraction to matching documents only.
-Supports free-text (e.g. "Hello World") and Paperless filter syntax (e.g. "tag:HelloWorld").
+Supports free-text (e.g. "Hello World").
 
-10. --restart
+10. --tag
+Include only documents that have all of the specified tags.
+May be repeated for multiple tags (e.g. --tag series1 --tag series2).
+Tag names are resolved to IDs via the Paperless API; an unrecognized name is a fatal error.
+
+11. --exclude-tag
+Exclude documents that have any of the specified tags.
+May be repeated for multiple tags (e.g. --exclude-tag skip_index --exclude-tag draft).
+Tag names are resolved to IDs via the Paperless API; an unrecognized name is a fatal error.
+
+12. --restart
 Clears checkpoint state before run
 
 ## Common Examples
@@ -99,7 +109,13 @@ npx paperless-exporter --api-token YOUR_TOKEN --query "Hello World"
 Limit extraction to documents with a specific tag:
 
 ```bash
-npx paperless-exporter --api-token YOUR_TOKEN --query "tag:HelloWorld"
+npx paperless-exporter --api-token YOUR_TOKEN --tag HelloWorld
+```
+
+Include multiple tags and exclude others:
+
+```bash
+npx paperless-exporter --api-token YOUR_TOKEN --tag series1 --tag series2 --exclude-tag skip_index
 ```
 
 Use different public URL for emitted links:

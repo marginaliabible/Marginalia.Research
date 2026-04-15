@@ -7,7 +7,7 @@ export interface IPaperlessDocumentSource extends IDocumentSource {
   streamDocuments(): AsyncIterable<PaperlessDocumentMeta>;
 }
 
-export function createPaperlessDocumentSource(client: PaperlessClient, options?: { query?: string }): IPaperlessDocumentSource {
+export function createPaperlessDocumentSource(client: PaperlessClient, options?: { query?: string; tags?: string[]; excludeTags?: string[] }): IPaperlessDocumentSource {
   return {
     async *streamDocuments(): AsyncIterable<PaperlessDocumentMeta> {
       for await (const document of client.streamDocuments(options)) {

@@ -6,6 +6,8 @@ export interface PaperlessClientOptions {
   baseUrl: string;
   apiToken: string;
   pageSize?: number;
+  /** Timeout in ms for document downloads. 0 = no timeout (default). */
+  downloadTimeoutMs?: number;
 }
 
 export interface PaperlessDocument {
@@ -17,11 +19,22 @@ export interface PaperlessDocument {
   tags?: number[];
 }
 
+export interface PaperlessTag {
+  id: number;
+  name: string;
+}
+
 export interface PaperlessPageResponse {
   next: string | null;
   previous: string | null;
   count: number;
   results: PaperlessDocument[];
+}
+
+export interface PaperlessTagsPageResponse {
+  next: string | null;
+  count: number;
+  results: PaperlessTag[];
 }
 
 export interface PaperlessTagWriteback {

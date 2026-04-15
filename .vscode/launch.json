@@ -1,0 +1,23 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "paperless-exporter (debug)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/apps/paperless-exporter-cli/dist/cli.js",
+      "runtimeArgs": ["--enable-source-maps"],
+      "args": [
+        "--exclude-tag", "skip_index",
+        "--restart"
+      ],
+      "env": {
+        "PAPERLESS_URL": "http://127.0.0.1:8000/"
+      },
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "build",
+      "sourceMaps": true,
+      "outFiles": ["${workspaceFolder}/**/dist/**/*.js"]
+    }
+  ]
+}

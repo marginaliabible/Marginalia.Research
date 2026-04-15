@@ -20,6 +20,8 @@ interface CliOptions {
 	stage: "load" | "extract" | "transform" | "export" | "all";
 	resume: boolean;
 	query: string | undefined;
+	tags: string[];
+	excludeTags: string[];
 	bookThresholdBytes: number;
 	chapterThresholdBytes: number;
 }
@@ -69,6 +71,8 @@ async function main(): Promise<void> {
 				checkpoints,
 				{
 					query: options.query,
+					tags: options.tags,
+					excludeTags: options.excludeTags,
 					onDocumentStart(document) {
 						skipCurrent = false;
 						currentDocTitle = document.title;
@@ -130,6 +134,9 @@ async function main(): Promise<void> {
 function parseCliOptions(args: string[]): CliOptions {
 	const map = new Map<string, string>();
 	const flags = new Set<string>();
+	const lists = new Map<string, string[]>();
+
+	const multiValueKeys = new Set(["--tag", "--exclude-tag"]);
 
 	for (let index = 0; index < args.length; index += 1) {
 		const token = args[index];
@@ -143,7 +150,13 @@ function parseCliOptions(args: string[]): CliOptions {
 			continue;
 		}
 
-		map.set(token, next);
+		if (multiValueKeys.has(token)) {
+			const existing = lists.get(token) ?? [];
+			existing.push(next);
+			lists.set(token, existing);
+		} else {
+			map.set(token, next);
+		}
 		index += 1;
 	}
 
@@ -171,6 +184,8 @@ function parseCliOptions(args: string[]): CliOptions {
 		stage: stageRaw,
 		resume,
 		query: map.get("--query"),
+		tags: lists.get("--tag") ?? [],
+		excludeTags: lists.get("--exclude-tag") ?? [],
 		bookThresholdBytes: toPositiveInt(map.get("--book-threshold"), 500_000),
 		chapterThresholdBytes: toPositiveInt(map.get("--chapter-threshold"), 100_000),
 	};
@@ -222,5 +237,8 @@ function setupSkipKeyListener(onSkip: () => void): () => void {
 main().catch((error: unknown) => {
 	const message = error instanceof Error ? error.message : String(error);
 	console.error(message);
+	if (error instanceof Error && error.cause != null) {
+		console.error("Caused by:", error.cause);
+	}
 	process.exitCode = 1;
 });

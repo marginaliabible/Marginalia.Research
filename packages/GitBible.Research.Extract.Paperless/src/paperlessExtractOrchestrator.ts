@@ -22,7 +22,11 @@ export class PaperlessExtractOrchestrator {
     checkpoints: PaperlessExtractCheckpointStore,
     options?: PaperlessExtractRunOptions,
   ): Promise<PaperlessExtractRunResult> {
-    const source = createPaperlessDocumentSource(client, options);
+    const source = createPaperlessDocumentSource(client, {
+      query: options?.query,
+      tags: options?.tags,
+      excludeTags: options?.excludeTags,
+    });
     let processedDocuments = 0;
     let skippedDocuments = 0;
     let extractedPages = 0;
