@@ -44,10 +44,12 @@ Base URL used in emitted document links (defaults to --paperless-url)
 Paperless API token (or use PAPERLESS_TOKEN)
 
 4. --db-path
-SQLite file path (default ./research.db)
+SQLite file path.
+Default: [apps/paperless-exporter-cli/research.db](apps/paperless-exporter-cli/research.db), regardless of current working directory.
 
 5. --output-dir
-Export output folder (default ./output)
+Export output folder.
+Default: [apps/paperless-exporter-cli/output](apps/paperless-exporter-cli/output), regardless of current working directory.
 
 6. --stage
 One of: load, extract, transform, export, all
@@ -80,6 +82,9 @@ Tag names are resolved to IDs via the Paperless API; an unrecognized name is a f
 12. --restart
 Clears checkpoint state before run
 
+13. --no-chapters
+Disable TOC chapter extraction during transform and omit chapters from documents.json during export.
+
 ## Common Examples
 Run full pipeline with local Paperless:
 
@@ -90,8 +95,8 @@ npx paperless-exporter --api-token YOUR_TOKEN --stage all
 Run transform and export from existing SQLite data:
 
 ```bash
-npx paperless-exporter --api-token YOUR_TOKEN --stage transform --db-path ./research.db
-npx paperless-exporter --api-token YOUR_TOKEN --stage export --db-path ./research.db --output-dir ./output
+npx paperless-exporter --api-token YOUR_TOKEN --stage transform
+npx paperless-exporter --api-token YOUR_TOKEN --stage export
 ```
 
 Force checkpoint reset:

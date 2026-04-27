@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 
-export const CURRENT_SCHEMA_VERSION = "2";
+export const CURRENT_SCHEMA_VERSION = "3";
 
 export function initializeSchema(db: DatabaseSync): void {
   db.exec("PRAGMA journal_mode=WAL;");
@@ -50,6 +50,20 @@ export function initializeSchema(db: DatabaseSync): void {
       completed_at TEXT NOT NULL,
       PRIMARY KEY(source_type, doc_id, stage)
     );
+
+    CREATE TABLE IF NOT EXISTS chapters (
+      id INTEGER PRIMARY KEY,
+      document_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      printed_page INTEGER NOT NULL,
+      resolved_pdf_page INTEGER,
+      confidence REAL NOT NULL,
+      extraction_source TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(document_id) REFERENCES source_documents(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chapters_document_id ON chapters(document_id);
   `);
 
   const upsertSchemaVersion = db.prepare(`

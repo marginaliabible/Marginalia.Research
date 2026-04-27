@@ -26,12 +26,25 @@ export interface StoredDocument {
   title: string;
 }
 
+export interface StoredChapter {
+  id: number;
+  documentId: string;
+  title: string;
+  printedPage: number;
+  resolvedPdfPage: number | null;
+  confidence: number;
+  extractionSource: string;
+  createdAt: string;
+}
+
 export class SqliteResearchRepository {
   private readonly upsertDocumentStmt;
   private readonly upsertPageStmt;
   private readonly selectPageStmt;
   private readonly insertVerseHitStmt;
   private readonly clearPageVerseHitsStmt;
+  private readonly insertChapterStmt;
+  private readonly selectChaptersStmt;
 
   public constructor(private readonly db: DatabaseSync) {
     this.upsertDocumentStmt = this.db.prepare(`
@@ -59,6 +72,30 @@ export class SqliteResearchRepository {
     this.insertVerseHitStmt = this.db.prepare(`
       INSERT INTO verse_hits (page_id, book, chapter, verse, raw_ref)
       VALUES (?, ?, ?, ?, ?);
+    `);
+
+    this.insertChapterStmt = this.db.prepare(`
+      INSERT INTO chapters (
+        document_id, title, printed_page, resolved_pdf_page,
+        confidence, extraction_source, created_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?);
+    `);
+
+    this.selectChaptersStmt = this.db.prepare(`
+      SELECT
+        c.id,
+        d.doc_id AS documentId,
+        c.title,
+        c.printed_page AS printedPage,
+        c.resolved_pdf_page AS resolvedPdfPage,
+        c.confidence,
+        c.extraction_source AS extractionSource,
+        c.created_at AS createdAt
+      FROM chapters c
+      INNER JOIN source_documents d ON d.id = c.document_id
+      WHERE d.source_type = ? AND d.doc_id = ?
+      ORDER BY c.printed_page ASC;
     `);
   }
 
@@ -213,5 +250,60 @@ export class SqliteResearchRepository {
       );
     }
     return row.id;
+  }
+
+  public saveChapters(
+    sourceType: string,
+    docId: string,
+    chapters: Array<{
+      title: string;
+      printedPage: number;
+      resolvedPdfPage: number | null;
+      confidence: number;
+      extractionSource: string;
+    }>,
+  ): void {
+    const documentRowId = this.getDocumentRowId(sourceType, docId);
+    const createdAt = new Date().toISOString();
+
+    this.db.exec("BEGIN IMMEDIATE TRANSACTION;");
+    try {
+      // Clear existing chapters for this document
+      this.db.prepare("DELETE FROM chapters WHERE document_id = ?;").run(documentRowId);
+
+      // Insert new chapters
+      for (const chapter of chapters) {
+        this.insertChapterStmt.run(
+          documentRowId,
+          chapter.title,
+          chapter.printedPage,
+          chapter.resolvedPdfPage ?? null,
+          chapter.confidence,
+          chapter.extractionSource,
+          createdAt,
+        );
+      }
+      this.db.exec("COMMIT;");
+    } catch (error) {
+      this.db.exec("ROLLBACK;");
+      throw error;
+    }
+  }
+
+  public getChapters(sourceType: string, docId: string): StoredChapter[] {
+    const rows = this.selectChaptersStmt.all(sourceType, docId) as unknown as Array<
+      Record<string, unknown>
+    >;
+
+    return rows.map((row) => ({
+      id: Number(row.id),
+      documentId: String(row.documentId ?? ""),
+      title: String(row.title ?? ""),
+      printedPage: Number(row.printedPage),
+      resolvedPdfPage: row.resolvedPdfPage ? Number(row.resolvedPdfPage) : null,
+      confidence: Number(row.confidence),
+      extractionSource: String(row.extractionSource ?? ""),
+      createdAt: String(row.createdAt ?? ""),
+    }));
   }
 }

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import ora from "ora";
 import { PAPERLESS_SOURCE_TYPE, PaperlessClient } from "@gitbible/research-load-paperless";
 import { PaperlessExtractOrchestrator } from "@gitbible/research-extract-paperless";
@@ -24,6 +26,7 @@ interface CliOptions {
 	excludeTags: string[];
 	bookThresholdBytes: number;
 	chapterThresholdBytes: number;
+	includeChapters: boolean;
 }
 
 async function main(): Promise<void> {
@@ -99,6 +102,7 @@ async function main(): Promise<void> {
 		const spinner = ora("Transform: loading pages...").start();
 
 		const transformResult = await transform.run(repository, {
+			includeChapters: options.includeChapters,
 			onPage(processed, total) {
 				spinner.text = `Transform: ${processed}/${total} pages`;
 			},
@@ -122,7 +126,7 @@ async function main(): Promise<void> {
 			},
 			bookThresholdBytes: options.bookThresholdBytes,
 			chapterThresholdBytes: options.chapterThresholdBytes,
-		});
+		}, options.includeChapters ? repository : undefined, options.includeChapters ? PAPERLESS_SOURCE_TYPE : undefined);
 
 		spinner.stop();
 		console.log(`Exported ${manifest.shards.length} shard files.`);
@@ -174,13 +178,14 @@ function parseCliOptions(args: string[]): CliOptions {
 
 	const restartFlag = flags.has("--restart");
 	const resume = restartFlag ? false : true;
+	const includeChapters = !flags.has("--no-chapters");
 
 	return {
 		paperlessUrl,
 		paperlessPublicUrl: map.get("--paperless-public-url") ?? paperlessUrl,
 		apiToken,
-		dbPath: map.get("--db-path") ?? "./research.db",
-		outputDir: map.get("--output-dir") ?? "./output",
+		dbPath: map.get("--db-path") ?? join(resolveCliAppDir(import.meta.url), "research.db"),
+		outputDir: map.get("--output-dir") ?? join(resolveCliAppDir(import.meta.url), "output"),
 		stage: stageRaw,
 		resume,
 		query: map.get("--query"),
@@ -188,7 +193,13 @@ function parseCliOptions(args: string[]): CliOptions {
 		excludeTags: lists.get("--exclude-tag") ?? [],
 		bookThresholdBytes: toPositiveInt(map.get("--book-threshold"), 500_000),
 		chapterThresholdBytes: toPositiveInt(map.get("--chapter-threshold"), 100_000),
+		includeChapters,
 	};
+}
+
+function resolveCliAppDir(moduleUrl: string): string {
+	const modulePath = fileURLToPath(moduleUrl);
+	return dirname(dirname(modulePath));
 }
 
 function toPositiveInt(value: string | undefined, fallback: number): number {

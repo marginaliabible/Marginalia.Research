@@ -3,4 +3,5 @@ dist/
 *.db
 *.db-wal
 *.db-shm
-/output
+output/
+/work

@@ -1,6 +1,47 @@
+
+/**
+ * Prepare documents for export, enriching with chapter data from the repository if available.
+ * Chapters are only included if they were successfully extracted and stored.
+ * If no chapters exist for a document, the chapters field is omitted entirely (not an empty array).
+ */
+function prepareExportDocuments(
+  documents: StoredDocument[],
+  repository: SqliteResearchRepository | undefined,
+  sourceType: string | undefined,
+): ExportDocument[] {
+  const result: ExportDocument[] = [];
+
+  for (const doc of documents) {
+    const exportDoc: ExportDocument = {
+      documentId: doc.documentId,
+      title: doc.title,
+    };
+
+    // Attempt to fetch chapters if repository and sourceType are available
+    if (repository && sourceType) {
+      const chapters = repository.getChapters(sourceType, doc.documentId);
+
+      if (chapters.length > 0) {
+        // Transform stored chapters to export format (title + page)
+        // Use resolvedPdfPage (actual PDF page number) so consumers can link directly to the PDF page.
+        // Fall back to printedPage if resolution wasn't available.
+        exportDoc.chapters = chapters.map(ch => ({
+          title: ch.title,
+          page: ch.resolvedPdfPage ?? ch.printedPage,
+        }));
+      }
+      // If no chapters or retrieval failed, chapters field is omitted
+    }
+
+    result.push(exportDoc);
+  }
+
+  return result;
+}
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StoredDocument, StoredVerseHit } from "../storage/sqlite/repository.js";
+import type { SqliteResearchRepository } from "../storage/sqlite/repository.js";
 
 export interface Occurrence {
   documentId: string;
@@ -11,6 +52,25 @@ export interface VerseEntry {
   ref: string;
   raw: string;
   occurrences: Occurrence[];
+}
+
+/**
+ * Chapter entry for document export.
+ * Only included in documents.json if chapters were successfully extracted and exceeded confidence threshold.
+ */
+export interface ExportChapter {
+  title: string;
+  page: number; // printed page number from TOC
+}
+
+/**
+ * Document for export to documents.json.
+ * Includes optional chapters array if TOC extraction was successful.
+ */
+export interface ExportDocument {
+  documentId: string;
+  title: string;
+  chapters?: ExportChapter[]; // Omitted entirely if no chapters were extracted
 }
 
 export interface ShardExporterOptions {
@@ -39,6 +99,8 @@ export async function exportAdaptiveShards(
   hits: StoredVerseHit[],
   documents: StoredDocument[],
   options: ShardExporterOptions,
+  repository?: SqliteResearchRepository,
+  sourceType?: string,
 ): Promise<ExportManifest> {
   await mkdir(options.outputDir, { recursive: true });
   const shardsDir = join(options.outputDir, "references");
@@ -56,6 +118,7 @@ export async function exportAdaptiveShards(
     const bookFile = `${book}.json`;
     const bookPayload = JSON.stringify(bookEntries, null, 2);
 
+    // If the entire book fits under the threshold, write it out as a single shard
     if (Buffer.byteLength(bookPayload, "utf8") <= options.bookThresholdBytes) {
       await writeFile(join(shardsDir, bookFile), bookPayload, "utf8");
       manifest.shards.push({ file: bookFile, scope: "book", refPrefix: book });
@@ -66,12 +129,14 @@ export async function exportAdaptiveShards(
     for (const [chapter, chapterEntries] of chapters.entries()) {
       const chapterFile = `${book}.${chapter}.json`;
       const chapterPayload = JSON.stringify(chapterEntries, null, 2);
+
+      // If the chapter fits under the chapter threshold, write it out as a chapter-level shard
       if (Buffer.byteLength(chapterPayload, "utf8") <= options.chapterThresholdBytes) {
         await writeFile(join(shardsDir, chapterFile), chapterPayload, "utf8");
         manifest.shards.push({ file: chapterFile, scope: "chapter", refPrefix: `${book}.${chapter}` });
         continue;
       }
-
+      // If the chapter  is too big, break it down to verse-level shards
       for (const verseEntry of chapterEntries) {
         const verseFile = `${verseEntry.ref}.json`;
         await writeFile(join(shardsDir, verseFile), JSON.stringify([verseEntry], null, 2), "utf8");
@@ -94,7 +159,10 @@ export async function exportAdaptiveShards(
   );
 
   await writeFile(join(options.outputDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
-  await writeFile(join(options.outputDir, "documents.json"), JSON.stringify(documents, null, 2), "utf8");
+  // Prepare documents for export, enriching with chapters if available
+  const exportDocs = prepareExportDocuments(documents, repository, sourceType);
+
+  await writeFile(join(options.outputDir, "documents.json"), JSON.stringify(exportDocs, null, 2), "utf8");
   return manifest;
 }
 
