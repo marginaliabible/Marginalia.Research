@@ -15,6 +15,7 @@ function prepareExportDocuments(
     const exportDoc: ExportDocument = {
       documentId: doc.documentId,
       title: doc.title,
+      tags: doc.tags ?? [],
     };
 
     // Attempt to fetch chapters if repository and sourceType are available
@@ -70,6 +71,7 @@ export interface ExportChapter {
 export interface ExportDocument {
   documentId: string;
   title: string;
+  tags: string[];
   chapters?: ExportChapter[]; // Omitted entirely if no chapters were extracted
 }
 

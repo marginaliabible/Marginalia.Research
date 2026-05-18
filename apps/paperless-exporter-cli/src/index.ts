@@ -21,9 +21,10 @@ interface CliOptions {
 	outputDir: string;
 	stage: "load" | "extract" | "transform" | "export" | "all";
 	resume: boolean;
-	query: string | undefined;
-	tags: string[];
-	excludeTags: string[];
+	searchQuery: string | undefined;
+	searchTags: string[];
+	searchExcludeTags: string[];
+	extractTags: string[];
 	bookThresholdBytes: number;
 	chapterThresholdBytes: number;
 	includeChapters: boolean;
@@ -73,9 +74,10 @@ async function main(): Promise<void> {
 				},
 				checkpoints,
 				{
-					query: options.query,
-					tags: options.tags,
-					excludeTags: options.excludeTags,
+					searchQuery: options.searchQuery,
+					searchTags: options.searchTags,
+					searchExcludeTags: options.searchExcludeTags,
+					extractTags: options.extractTags,
 					onDocumentStart(document) {
 						skipCurrent = false;
 						currentDocTitle = document.title;
@@ -103,6 +105,14 @@ async function main(): Promise<void> {
 
 		const transformResult = await transform.run(repository, {
 			includeChapters: options.includeChapters,
+			onPhase(phase, processed, total) {
+				if (phase === "toc") {
+					spinner.text = `Transform TOC: ${processed}/${total} documents`;
+					return;
+				}
+
+				spinner.text = `Transform: ${processed}/${total} pages`;
+			},
 			onPage(processed, total) {
 				spinner.text = `Transform: ${processed}/${total} pages`;
 			},
@@ -140,7 +150,20 @@ function parseCliOptions(args: string[]): CliOptions {
 	const flags = new Set<string>();
 	const lists = new Map<string, string[]>();
 
-	const multiValueKeys = new Set(["--tag", "--exclude-tag"]);
+	const valueKeys = new Set([
+		"--paperless-url",
+		"--paperless-public-url",
+		"--api-token",
+		"--db-path",
+		"--output-dir",
+		"--stage",
+		"--book-threshold",
+		"--chapter-threshold",
+		"--search-query",
+	]);
+	const multiValueKeys = new Set(["--search-tags", "--search-exclude-tags", "--extract-tags"]);
+	const booleanKeys = new Set(["--restart", "--no-chapters"]);
+	const allKnownKeys = new Set([...valueKeys, ...multiValueKeys, ...booleanKeys]);
 
 	for (let index = 0; index < args.length; index += 1) {
 		const token = args[index];
@@ -148,20 +171,37 @@ function parseCliOptions(args: string[]): CliOptions {
 			continue;
 		}
 
+		if (!allKnownKeys.has(token)) {
+			throw new Error(`Unknown option: ${token}`);
+		}
+
 		const next = args[index + 1];
-		if (!next || next.startsWith("--")) {
+		if (booleanKeys.has(token)) {
 			flags.add(token);
 			continue;
 		}
 
+		if (!next || next.startsWith("--")) {
+			throw new Error(`Missing value for option: ${token}`);
+		}
+
 		if (multiValueKeys.has(token)) {
+			const values = token === "--extract-tags" ? splitCsvValues(next) : [next];
 			const existing = lists.get(token) ?? [];
-			existing.push(next);
+			existing.push(...values);
 			lists.set(token, existing);
 		} else {
 			map.set(token, next);
 		}
 		index += 1;
+	}
+
+	if (flags.size > 0) {
+		for (const key of flags) {
+			if (!booleanKeys.has(key)) {
+				throw new Error(`Unsupported flag: ${key}`);
+			}
+		}
 	}
 
 	const paperlessUrl =
@@ -188,13 +228,21 @@ function parseCliOptions(args: string[]): CliOptions {
 		outputDir: map.get("--output-dir") ?? join(resolveCliAppDir(import.meta.url), "output"),
 		stage: stageRaw,
 		resume,
-		query: map.get("--query"),
-		tags: lists.get("--tag") ?? [],
-		excludeTags: lists.get("--exclude-tag") ?? [],
+		searchQuery: map.get("--search-query"),
+		searchTags: lists.get("--search-tags") ?? [],
+		searchExcludeTags: lists.get("--search-exclude-tags") ?? [],
+		extractTags: lists.get("--extract-tags") ?? [],
 		bookThresholdBytes: toPositiveInt(map.get("--book-threshold"), 500_000),
 		chapterThresholdBytes: toPositiveInt(map.get("--chapter-threshold"), 100_000),
 		includeChapters,
 	};
+}
+
+function splitCsvValues(value: string): string[] {
+	return value
+		.split(",")
+		.map((item) => item.trim())
+		.filter((item) => item.length > 0);
 }
 
 function resolveCliAppDir(moduleUrl: string): string {

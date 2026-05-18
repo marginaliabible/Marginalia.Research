@@ -120,7 +120,7 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
     ];
 
     const documents = [
-      { documentId: "doc-1", title: "Doc 1" },
+      { documentId: "doc-1", title: "Doc 1", tags: ["Series"] },
     ];
 
     const manifest = await exportAdaptiveShards(hits, documents, {
@@ -150,6 +150,7 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
     assert.equal(docs.length, 1);
     assert.equal(docs[0].documentId, "doc-1");
     assert.equal(docs[0].title, "Doc 1");
+    assert.deepEqual(docs[0].tags, ["Series"]);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

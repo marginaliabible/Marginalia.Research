@@ -84,3 +84,32 @@ test("SqliteResearchRepository upserts pages and replaces verse hits per page", 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("SqliteResearchRepository persists document tags and returns deterministic arrays", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gitbible-repository-tags-"));
+  const dbPath = join(dir, "research.db");
+
+  try {
+    const db = openResearchDatabase(dbPath);
+    const repository = new SqliteResearchRepository(db);
+
+    repository.upsertPage(
+      { documentId: "doc-tags", pageNumber: 1, text: "Romans 8:1" },
+      {
+        id: "doc-tags",
+        sourceType: "Paperless",
+        title: "Tagged Doc",
+        tags: [" topic ", "Series", "series"],
+      },
+    );
+
+    const documents = repository.listDocuments("Paperless");
+    assert.equal(documents.length, 1);
+    assert.equal(documents[0]?.documentId, "doc-tags");
+    assert.deepEqual(documents[0]?.tags, ["Series", "topic"]);
+
+    db.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

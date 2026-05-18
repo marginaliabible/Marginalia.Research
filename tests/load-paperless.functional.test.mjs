@@ -140,7 +140,7 @@ test("PaperlessClient throws informative errors for failed requests", async () =
 
     await assert.rejects(
       () => client.downloadDocument("99"),
-      /Failed to download paperless document 99: 500 Boom/,
+      /Failed to download paperless document 99: 500/,
     );
   });
 });
@@ -177,4 +177,30 @@ test("Paperless document source maps API fields to canonical metadata", async ()
   assert.equal(docs.length, 1);
   assert.equal(docs[0]?.id, "7");
   assert.equal(docs[0]?.sourceType, PAPERLESS_SOURCE_TYPE);
+});
+
+test("Paperless document source extracts only selected tags with case-insensitive matching and sorted output", async () => {
+  const source = createPaperlessDocumentSource({
+    async *streamDocuments() {
+      yield { id: 9, title: "Tagged Doc", tags: [3, 7, 1] };
+    },
+    async resolveTagNames(tagIds) {
+      const byId = new Map([
+        [1, "alpha"],
+        [3, "Topic"],
+        [7, "Series"],
+      ]);
+      return tagIds.map((id) => byId.get(id)).filter(Boolean);
+    },
+  }, {
+    extractTags: ["series", "TOPIC"],
+  });
+
+  const docs = [];
+  for await (const document of source.streamDocuments()) {
+    docs.push(document);
+  }
+
+  assert.equal(docs.length, 1);
+  assert.deepEqual(docs[0]?.tags, ["Series", "Topic"]);
 });

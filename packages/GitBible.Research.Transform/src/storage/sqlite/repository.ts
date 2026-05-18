@@ -24,6 +24,7 @@ export interface StoredVerseHit {
 export interface StoredDocument {
   documentId: string;
   title: string;
+  tags: string[];
 }
 
 export interface StoredChapter {
@@ -48,10 +49,10 @@ export class SqliteResearchRepository {
 
   public constructor(private readonly db: DatabaseSync) {
     this.upsertDocumentStmt = this.db.prepare(`
-      INSERT INTO source_documents (source_type, doc_id, title, added_date, status)
-      VALUES (?, ?, ?, ?, 'loaded')
+      INSERT INTO source_documents (source_type, doc_id, title, tags, added_date, status)
+      VALUES (?, ?, ?, ?, ?, 'loaded')
       ON CONFLICT(source_type, doc_id)
-      DO UPDATE SET title=excluded.title, added_date=excluded.added_date;
+      DO UPDATE SET title=excluded.title, tags=excluded.tags, added_date=excluded.added_date;
     `);
 
     this.upsertPageStmt = this.db.prepare(`
@@ -100,7 +101,13 @@ export class SqliteResearchRepository {
   }
 
   public ensureDocument(meta: DocumentMeta): number {
-    this.upsertDocumentStmt.run(meta.sourceType, meta.id, meta.title, meta.createdAt ?? null);
+    this.upsertDocumentStmt.run(
+      meta.sourceType,
+      meta.id,
+      meta.title,
+      serializeDocumentTags(meta.tags),
+      meta.createdAt ?? null,
+    );
     return this.getDocumentRowId(meta.sourceType, meta.id);
   }
 
@@ -218,13 +225,13 @@ export class SqliteResearchRepository {
   public listDocuments(sourceType?: string): StoredDocument[] {
     const query = sourceType
       ? `
-      SELECT d.doc_id AS documentId, d.title
+      SELECT d.doc_id AS documentId, d.title, d.tags
       FROM source_documents d
       WHERE d.source_type = ?
       ORDER BY d.doc_id;
     `
       : `
-      SELECT d.doc_id AS documentId, d.title
+      SELECT d.doc_id AS documentId, d.title, d.tags
       FROM source_documents d
       ORDER BY d.doc_id;
     `;
@@ -236,6 +243,7 @@ export class SqliteResearchRepository {
     return rows.map((row) => ({
       documentId: String(row.documentId ?? ""),
       title: String(row.title ?? ""),
+      tags: deserializeDocumentTags(row.tags),
     }));
   }
 
@@ -306,4 +314,48 @@ export class SqliteResearchRepository {
       createdAt: String(row.createdAt ?? ""),
     }));
   }
+}
+
+function serializeDocumentTags(tags?: string[]): string {
+  return JSON.stringify(normalizeDocumentTags(tags));
+}
+
+function deserializeDocumentTags(raw: unknown): string[] {
+  if (typeof raw !== "string" || raw.length === 0) {
+    return [];
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return normalizeDocumentTags(parsed.filter((item): item is string => typeof item === "string"));
+  } catch {
+    return [];
+  }
+}
+
+function normalizeDocumentTags(tags?: string[]): string[] {
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+
+  for (const tag of tags ?? []) {
+    const trimmed = tag.trim();
+    if (!trimmed) {
+      continue;
+    }
+
+    const key = trimmed.toLocaleLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+    normalized.push(trimmed);
+  }
+
+  normalized.sort((left, right) => left.localeCompare(right, undefined, { sensitivity: "base" }) || left.localeCompare(right));
+  return normalized;
 }

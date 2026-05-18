@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 
-export const CURRENT_SCHEMA_VERSION = "3";
+export const CURRENT_SCHEMA_VERSION = "4";
 
 export function initializeSchema(db: DatabaseSync): void {
   db.exec("PRAGMA journal_mode=WAL;");
@@ -16,6 +16,7 @@ export function initializeSchema(db: DatabaseSync): void {
       source_type TEXT NOT NULL,
       doc_id TEXT NOT NULL,
       title TEXT NOT NULL,
+      tags TEXT,
       added_date TEXT,
       status TEXT NOT NULL DEFAULT 'new',
       UNIQUE(source_type, doc_id)
@@ -66,10 +67,23 @@ export function initializeSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_chapters_document_id ON chapters(document_id);
   `);
 
+  ensureSourceDocumentsTagsColumn(db);
+
   const upsertSchemaVersion = db.prepare(`
     INSERT INTO schema_meta (key, value)
     VALUES ('schema_version', ?)
     ON CONFLICT(key) DO UPDATE SET value=excluded.value;
   `);
   upsertSchemaVersion.run(CURRENT_SCHEMA_VERSION);
+}
+
+function ensureSourceDocumentsTagsColumn(db: DatabaseSync): void {
+  const rows = db.prepare("PRAGMA table_info(source_documents);").all() as Array<{
+    name?: string;
+  }>;
+
+  const hasTagsColumn = rows.some((row) => row.name === "tags");
+  if (!hasTagsColumn) {
+    db.exec("ALTER TABLE source_documents ADD COLUMN tags TEXT;");
+  }
 }

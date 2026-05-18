@@ -1,13 +1,23 @@
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, VerbosityLevel } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { IExtractor, ExtractInput, ExtractionRecord } from "@gitbible/research-extract";
 
 export class PdfExtractor implements IExtractor {
   public async *extract(input: ExtractInput): AsyncIterable<ExtractionRecord> {
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      const msg = String(args[0] ?? "");
+      if (msg.startsWith("Warning: TT:") || msg.startsWith("Warning: Type2") || msg.startsWith("Warning: cmap")) {
+        return;
+      }
+      originalWarn.apply(console, args);
+    };
+
     const loadingTask = getDocument({
       data: input.bytes,
       useWorkerFetch: false,
       isEvalSupported: false,
       disableFontFace: true,
+      verbosity: VerbosityLevel.ERRORS,
     });
 
     const pdf = await loadingTask.promise;
@@ -30,6 +40,7 @@ export class PdfExtractor implements IExtractor {
       }
     } finally {
       await pdf.destroy();
+      console.warn = originalWarn;
     }
   }
 

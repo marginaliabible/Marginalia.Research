@@ -23,9 +23,10 @@ export class PaperlessExtractOrchestrator {
     options?: PaperlessExtractRunOptions,
   ): Promise<PaperlessExtractRunResult> {
     const source = createPaperlessDocumentSource(client, {
-      query: options?.query,
-      tags: options?.tags,
-      excludeTags: options?.excludeTags,
+      searchQuery: options?.searchQuery,
+      searchTags: options?.searchTags,
+      searchExcludeTags: options?.searchExcludeTags,
+      extractTags: options?.extractTags,
     });
     let processedDocuments = 0;
     let skippedDocuments = 0;

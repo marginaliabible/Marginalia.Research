@@ -26,6 +26,14 @@ export interface PaperlessTransformResult {
   transformedPages: number;
 }
 
+export interface PaperlessTransformRunOptions {
+  includeChapters?: boolean;
+  onPage?: (processed: number, total: number) => void;
+  onPhase?: (phase: "toc" | "verses", processed: number, total: number) => void;
+}
+
+const EVENT_LOOP_YIELD_INTERVAL = 25;
+
 export class PaperlessTransformOrchestrator {
   private readonly tocPageScanLimit: number;
 
@@ -35,7 +43,7 @@ export class PaperlessTransformOrchestrator {
 
   public async run(
     repository: SqliteResearchRepository,
-    options?: { onPage?: (processed: number, total: number) => void; includeChapters?: boolean },
+    options?: PaperlessTransformRunOptions,
   ): Promise<PaperlessTransformResult> {
     const pages = repository.listPages(PAPERLESS_SOURCE_TYPE);
     const includeChapters = options?.includeChapters ?? true;
@@ -44,6 +52,10 @@ export class PaperlessTransformOrchestrator {
     if (includeChapters) {
       const tocOrchestrator = this.createTocOrchestrator();
       const pagesByDocument = this.groupPagesByDocument(pages);
+      const tocTotal = pagesByDocument.size;
+      let tocProcessed = 0;
+
+      options?.onPhase?.("toc", tocProcessed, tocTotal);
 
       for (const [documentId, documentPages] of pagesByDocument.entries()) {
         const tocScanPages = documentPages.filter((page) => page.pageNumber <= this.tocPageScanLimit);
@@ -62,8 +74,14 @@ export class PaperlessTransformOrchestrator {
             extractionSource: chapter.resolverName,
           })),
         );
+
+        tocProcessed += 1;
+        options?.onPhase?.("toc", tocProcessed, tocTotal);
+        await this.yieldToEventLoop();
       }
     }
+
+    options?.onPhase?.("verses", 0, pages.length);
 
     for (const page of pages) {
       const parsed = parseScriptureHits({
@@ -74,11 +92,21 @@ export class PaperlessTransformOrchestrator {
       repository.replaceVerseHitsForPage(page.id, parsed.hits);
       processed += 1;
       options?.onPage?.(processed, pages.length);
+
+      if (processed % EVENT_LOOP_YIELD_INTERVAL === 0) {
+        await this.yieldToEventLoop();
+      }
     }
 
     return {
       transformedPages: pages.length,
     };
+  }
+
+  private async yieldToEventLoop(): Promise<void> {
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
   }
 
   private createTocOrchestrator(): TocChapterOrchestrator {

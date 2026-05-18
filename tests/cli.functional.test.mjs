@@ -142,3 +142,27 @@ test("CLI export stage uses threshold flags to escalate shard scope", async () =
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("CLI treats old search flags as unknown options", () => {
+  const run = runCli([
+    "--api-token",
+    "token",
+    "--query",
+    "Romans",
+  ]);
+
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /Unknown option: --query/);
+});
+
+test("CLI fails fast for unknown options", () => {
+  const run = runCli([
+    "--api-token",
+    "token",
+    "--totally-unknown",
+    "x",
+  ]);
+
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /Unknown option: --totally-unknown/);
+});
