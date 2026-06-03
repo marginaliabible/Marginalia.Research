@@ -47,7 +47,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "pdfjs-dist": "^4.10.38",
+    "pdfjs-dist": "^6.0.227",
     "@gitbible/research-extract": "0.1.0"
   }
 }

@@ -15,7 +15,6 @@ export class PdfExtractor implements IExtractor {
     const loadingTask = getDocument({
       data: input.bytes,
       useWorkerFetch: false,
-      isEvalSupported: false,
       disableFontFace: true,
       verbosity: VerbosityLevel.ERRORS,
     });
@@ -39,7 +38,8 @@ export class PdfExtractor implements IExtractor {
         page.cleanup();
       }
     } finally {
-      await pdf.destroy();
+      await pdf.cleanup();
+      await pdf.loadingTask.destroy();
       console.warn = originalWarn;
     }
   }
