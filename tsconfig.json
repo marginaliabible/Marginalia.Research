@@ -1,13 +1,13 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/GitBible.Research.Load" },
-    { "path": "packages/GitBible.Research.Load.Paperless" },
-    { "path": "packages/GitBible.Research.Extract" },
-    { "path": "packages/GitBible.Research.Extract.PDF" },
-    { "path": "packages/GitBible.Research.Extract.Paperless" },
-    { "path": "packages/GitBible.Research.Transform" },
-    { "path": "packages/GitBible.Research.Transform.Paperless" },
+    { "path": "packages/Marginalia.Research.Load" },
+    { "path": "packages/Marginalia.Research.Load.Paperless" },
+    { "path": "packages/Marginalia.Research.Extract" },
+    { "path": "packages/Marginalia.Research.Extract.PDF" },
+    { "path": "packages/Marginalia.Research.Extract.Paperless" },
+    { "path": "packages/Marginalia.Research.Transform" },
+    { "path": "packages/Marginalia.Research.Transform.Paperless" },
     { "path": "apps/paperless-exporter-cli" }
   ]
 }

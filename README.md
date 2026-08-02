@@ -1,35 +1,35 @@
-# GitBible.Research
+# Marginalia.Research
 
-GitBible.Research is a TypeScript monorepo for building Bible-reference research pipelines.
+Marginalia.Research is a TypeScript monorepo for building Bible-reference research pipelines.
 
 The workspace is organized as independently publishable npm packages plus a CLI entry point:
 
 ## Core Packages
 
-1. `@gitbible/research-load`
+1. `@marginalia/research-load`
 Load contracts and orchestration primitives.
 
-2. `@gitbible/research-load-paperless`
+2. `@marginalia/research-load-paperless`
 Paperless-specific document loading and link generation.
 
-3. `@gitbible/research-extract`
+3. `@marginalia/research-extract`
 Extraction contracts and collection primitives.
 
-4. `@gitbible/research-extract-pdf`
+4. `@marginalia/research-extract-pdf`
 PDF-backed extraction support built on top of the extract package.
 
-5. `@gitbible/research-extract-paperless`
+5. `@marginalia/research-extract-paperless`
 Paperless extraction orchestration.
 
-6. `@gitbible/research-transform`
+6. `@marginalia/research-transform`
 Reference parsing, dedupe, SQLite-backed storage, and shard export helpers.
 
-7. `@gitbible/research-transform-paperless`
+7. `@marginalia/research-transform-paperless`
 Paperless-focused transform and export orchestration.
 
 ## CLI
 
-1. `@gitbible/paperless-exporter-cli`
+1. `@marginalia/paperless-exporter-cli`
 Command-line entry point for running the Paperless research pipeline end to end.
 
 ## Development

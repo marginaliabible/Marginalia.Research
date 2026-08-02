@@ -10,8 +10,8 @@ import {
   SqliteCheckpointStore,
   SqliteResearchRepository,
   openResearchDatabase,
-} from "../packages/GitBible.Research.Transform/dist/index.js";
-import { PAPERLESS_SOURCE_TYPE } from "../packages/GitBible.Research.Load.Paperless/dist/index.js";
+} from "../packages/Marginalia.Research.Transform/dist/index.js";
+import { PAPERLESS_SOURCE_TYPE } from "../packages/Marginalia.Research.Load.Paperless/dist/index.js";
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const testsDir = dirname(currentFilePath);
@@ -39,7 +39,7 @@ async function fileExists(path) {
 }
 
 test("CLI transform stage processes pages and --restart clears checkpoints", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "gitbible-cli-transform-"));
+  const dir = await mkdtemp(join(tmpdir(), "marginalia-cli-transform-"));
   const dbPath = join(dir, "research.db");
   const outputDir = join(dir, "output");
 
@@ -85,7 +85,7 @@ test("CLI transform stage processes pages and --restart clears checkpoints", asy
 });
 
 test("CLI export stage uses threshold flags to escalate shard scope", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "gitbible-cli-export-"));
+  const dir = await mkdtemp(join(tmpdir(), "marginalia-cli-export-"));
   const dbPath = join(dir, "research.db");
   const outputDir = join(dir, "output");
 

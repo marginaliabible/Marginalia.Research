@@ -3,15 +3,15 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ora from "ora";
-import { PAPERLESS_SOURCE_TYPE, PaperlessClient } from "@gitbible/research-load-paperless";
-import { PaperlessExtractOrchestrator } from "@gitbible/research-extract-paperless";
-import { PaperlessTransformOrchestrator } from "@gitbible/research-transform-paperless";
+import { PAPERLESS_SOURCE_TYPE, PaperlessClient } from "@marginalia/research-load-paperless";
+import { PaperlessExtractOrchestrator } from "@marginalia/research-extract-paperless";
+import { PaperlessTransformOrchestrator } from "@marginalia/research-transform-paperless";
 import {
 	exportAdaptiveShards,
 	SqliteCheckpointStore,
 	SqliteResearchRepository,
 	openResearchDatabase,
-} from "@gitbible/research-transform";
+} from "@marginalia/research-transform";
 
 interface CliOptions {
 	paperlessUrl: string;

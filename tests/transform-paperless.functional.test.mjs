@@ -4,15 +4,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { PAPERLESS_SOURCE_TYPE } from "../packages/GitBible.Research.Load.Paperless/dist/index.js";
+import { PAPERLESS_SOURCE_TYPE } from "../packages/Marginalia.Research.Load.Paperless/dist/index.js";
 import {
   SqliteResearchRepository,
   openResearchDatabase,
-} from "../packages/GitBible.Research.Transform/dist/index.js";
-import { PaperlessTransformOrchestrator } from "../packages/GitBible.Research.Transform.Paperless/dist/index.js";
+} from "../packages/Marginalia.Research.Transform/dist/index.js";
+import { PaperlessTransformOrchestrator } from "../packages/Marginalia.Research.Transform.Paperless/dist/index.js";
 
 test("PaperlessTransformOrchestrator transforms only Paperless pages", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "gitbible-transform-paperless-"));
+  const dir = await mkdtemp(join(tmpdir(), "marginalia-transform-paperless-"));
   const dbPath = join(dir, "research.db");
 
   try {

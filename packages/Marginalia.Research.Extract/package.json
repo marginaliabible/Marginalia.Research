@@ -1,0 +1,48 @@
+{
+  "name": "@marginalia/research-extract",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Core extraction contracts and shared types for Marginalia research pipelines.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "README.md"
+  ],
+  "keywords": [
+    "bible",
+    "research",
+    "pipeline",
+    "extract"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/grinn/Marginalia.Research.git",
+    "directory": "packages/Marginalia.Research.Extract"
+  },
+  "homepage": "https://github.com/grinn/Marginalia.Research/tree/main/packages/Marginalia.Research.Extract#readme",
+  "bugs": {
+    "url": "https://github.com/grinn/Marginalia.Research/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

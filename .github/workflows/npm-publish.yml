@@ -10,14 +10,14 @@ on:
         type: choice
         options:
           - all
-          - '@gitbible/research-load'
-          - '@gitbible/research-load-paperless'
-          - '@gitbible/research-extract'
-          - '@gitbible/research-extract-pdf'
-          - '@gitbible/research-extract-paperless'
-          - '@gitbible/research-transform'
-          - '@gitbible/research-transform-paperless'
-          - '@gitbible/paperless-exporter-cli'
+          - '@marginalia/research-load'
+          - '@marginalia/research-load-paperless'
+          - '@marginalia/research-extract'
+          - '@marginalia/research-extract-pdf'
+          - '@marginalia/research-extract-paperless'
+          - '@marginalia/research-transform'
+          - '@marginalia/research-transform-paperless'
+          - '@marginalia/paperless-exporter-cli'
       dry_run:
         description: Run npm publish in dry-run mode
         required: true
@@ -66,14 +66,14 @@ jobs:
           }
 
           if [ "$SELECTED_WORKSPACE" = "all" ]; then
-            publish_workspace "@gitbible/research-load"
-            publish_workspace "@gitbible/research-load-paperless"
-            publish_workspace "@gitbible/research-extract"
-            publish_workspace "@gitbible/research-extract-pdf"
-            publish_workspace "@gitbible/research-extract-paperless"
-            publish_workspace "@gitbible/research-transform"
-            publish_workspace "@gitbible/research-transform-paperless"
-            publish_workspace "@gitbible/paperless-exporter-cli"
+            publish_workspace "@marginalia/research-load"
+            publish_workspace "@marginalia/research-load-paperless"
+            publish_workspace "@marginalia/research-extract"
+            publish_workspace "@marginalia/research-extract-pdf"
+            publish_workspace "@marginalia/research-extract-paperless"
+            publish_workspace "@marginalia/research-transform"
+            publish_workspace "@marginalia/research-transform-paperless"
+            publish_workspace "@marginalia/paperless-exporter-cli"
           else
             publish_workspace "$SELECTED_WORKSPACE"
           fi

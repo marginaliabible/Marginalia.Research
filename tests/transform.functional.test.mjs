@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import {
   exportAdaptiveShards,
   parseScriptureHits,
-} from "../packages/GitBible.Research.Transform/dist/index.js";
+} from "../packages/Marginalia.Research.Transform/dist/index.js";
 
 test("parseScriptureHits expands verse ranges and preserves page attribution", () => {
   const result = parseScriptureHits({
@@ -95,7 +95,7 @@ test("parseScriptureHits supports compact numeric aliases for numbered books", (
 });
 
 test("exportAdaptiveShards escalates to verse-level shards when thresholds are exceeded", async () => {
-  const outputDir = await mkdtemp(join(tmpdir(), "gitbible-shards-"));
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-shards-"));
 
   try {
     const hits = [

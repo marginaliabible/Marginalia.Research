@@ -4,14 +4,14 @@ Build a Node-based, reusable Load/Extract/Transform pipeline for Paperless that 
 
 **Steps**
 1. Define package boundaries:
-2. GitBible.Research.Load for source-agnostic load contracts and checkpoint orchestration.
-3. GitBible.Research.Load.Paperless for API auth, pagination, metadata retrieval, file download streams, and optional marker/tag write-back.
-4. GitBible.Research.Extract for source-agnostic extraction contracts and canonical extraction records.
-5. GitBible.Research.Extract.PDF for bounded-memory PDF page text extraction, intentionally designed for standalone reuse.
-6. GitBible.Research.Extract.Paperless to orchestrate candidate docs from Paperless and delegate PDF extraction to GitBible.Research.Extract.PDF.
-7. GitBible.Research.Transform for technology-agnostic Scripture parsing and normalization: abbreviations, reference parsing, range expansion, and per-page deduplication.
+2. Marginalia.Research.Load for source-agnostic load contracts and checkpoint orchestration.
+3. Marginalia.Research.Load.Paperless for API auth, pagination, metadata retrieval, file download streams, and optional marker/tag write-back.
+4. Marginalia.Research.Extract for source-agnostic extraction contracts and canonical extraction records.
+5. Marginalia.Research.Extract.PDF for bounded-memory PDF page text extraction, intentionally designed for standalone reuse.
+6. Marginalia.Research.Extract.Paperless to orchestrate candidate docs from Paperless and delegate PDF extraction to Marginalia.Research.Extract.PDF.
+7. Marginalia.Research.Transform for technology-agnostic Scripture parsing and normalization: abbreviations, reference parsing, range expansion, and per-page deduplication.
 8. Keep chapter/verse parsing isolated behind stable APIs so it can later become its own npm package with minimal refactor.
-9. GitBible.Research.Transform.Paperless for Paperless-specific enrichment such as reconstructable doc/page link metadata.
+9. Marginalia.Research.Transform.Paperless for Paperless-specific enrichment such as reconstructable doc/page link metadata.
 10. Implement embedded SQLite intermediary storage with normalized tables: documents, pages, verse_hits, checkpoints, schema_meta.
 11. Normalize page storage: store page text once in pages and reference from verse_hits.
 12. Commit progress in small batches and use atomic write practices for restart safety.
@@ -24,15 +24,15 @@ Build a Node-based, reusable Load/Extract/Transform pipeline for Paperless that 
 
 **Relevant files**
 1. package.json
-2. packages/GitBible.Research.Load/src
-3. packages/GitBible.Research.Load.Paperless/src
-4. packages/GitBible.Research.Extract/src
-5. packages/GitBible.Research.Extract.PDF/src
-6. packages/GitBible.Research.Extract.Paperless/src
-7. packages/GitBible.Research.Transform/src
-8. packages/GitBible.Research.Transform.Paperless/src
-9. packages/GitBible.Research.Transform/src/storage/sqlite
-10. packages/GitBible.Research.Transform/src/output
+2. packages/Marginalia.Research.Load/src
+3. packages/Marginalia.Research.Load.Paperless/src
+4. packages/Marginalia.Research.Extract/src
+5. packages/Marginalia.Research.Extract.PDF/src
+6. packages/Marginalia.Research.Extract.Paperless/src
+7. packages/Marginalia.Research.Transform/src
+8. packages/Marginalia.Research.Transform.Paperless/src
+9. packages/Marginalia.Research.Transform/src/storage/sqlite
+10. packages/Marginalia.Research.Transform/src/output
 11. apps/paperless-exporter-cli/src
 
 **Verification**

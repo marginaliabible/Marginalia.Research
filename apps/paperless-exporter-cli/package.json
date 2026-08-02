@@ -1,8 +1,8 @@
 {
-  "name": "@gitbible/paperless-exporter-cli",
+  "name": "@marginalia/paperless-exporter-cli",
   "version": "0.1.0",
   "private": false,
-  "description": "CLI for running the GitBible Paperless research pipeline end to end.",
+  "description": "CLI for running the Marginalia Paperless research pipeline end to end.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -23,12 +23,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/grinn/GitBible.Research.git",
+    "url": "https://github.com/grinn/Marginalia.Research.git",
     "directory": "apps/paperless-exporter-cli"
   },
-  "homepage": "https://github.com/grinn/GitBible.Research/tree/main/apps/paperless-exporter-cli#readme",
+  "homepage": "https://github.com/grinn/Marginalia.Research/tree/main/apps/paperless-exporter-cli#readme",
   "bugs": {
-    "url": "https://github.com/grinn/GitBible.Research/issues"
+    "url": "https://github.com/grinn/Marginalia.Research/issues"
   },
   "engines": {
     "node": ">=22"
@@ -50,10 +50,10 @@
     "start": "node ./dist/index.js"
   },
   "dependencies": {
-    "@gitbible/research-extract-paperless": "0.1.0",
-    "@gitbible/research-load-paperless": "0.1.0",
-    "@gitbible/research-transform": "0.1.0",
-    "@gitbible/research-transform-paperless": "0.1.0",
+    "@marginalia/research-extract-paperless": "0.1.0",
+    "@marginalia/research-load-paperless": "0.1.0",
+    "@marginalia/research-transform": "0.1.0",
+    "@marginalia/research-transform-paperless": "0.1.0",
     "ora": "^9.4.0"
   }
 }

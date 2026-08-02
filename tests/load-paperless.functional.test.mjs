@@ -7,7 +7,7 @@ import {
   PaperlessClient,
   createPaperlessDocumentSource,
   toPaperlessDocumentMeta,
-} from "../packages/GitBible.Research.Load.Paperless/dist/index.js";
+} from "../packages/Marginalia.Research.Load.Paperless/dist/index.js";
 
 async function withServer(handler, fn) {
   const server = createServer(handler);

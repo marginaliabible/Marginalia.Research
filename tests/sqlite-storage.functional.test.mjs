@@ -8,10 +8,10 @@ import {
   SqliteCheckpointStore,
   SqliteResearchRepository,
   openResearchDatabase,
-} from "../packages/GitBible.Research.Transform/dist/index.js";
+} from "../packages/Marginalia.Research.Transform/dist/index.js";
 
 test("SqliteCheckpointStore marks and reads completion state", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "gitbible-checkpoints-"));
+  const dir = await mkdtemp(join(tmpdir(), "marginalia-checkpoints-"));
   const dbPath = join(dir, "research.db");
 
   try {
@@ -30,7 +30,7 @@ test("SqliteCheckpointStore marks and reads completion state", async () => {
 });
 
 test("SqliteResearchRepository upserts pages and replaces verse hits per page", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "gitbible-repository-"));
+  const dir = await mkdtemp(join(tmpdir(), "marginalia-repository-"));
   const dbPath = join(dir, "research.db");
 
   try {
@@ -86,7 +86,7 @@ test("SqliteResearchRepository upserts pages and replaces verse hits per page", 
 });
 
 test("SqliteResearchRepository persists document tags and returns deterministic arrays", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "gitbible-repository-tags-"));
+  const dir = await mkdtemp(join(tmpdir(), "marginalia-repository-tags-"));
   const dbPath = join(dir, "research.db");
 
   try {

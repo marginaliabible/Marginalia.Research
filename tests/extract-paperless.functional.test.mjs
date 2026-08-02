@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { PaperlessExtractOrchestrator } from "../packages/GitBible.Research.Extract.Paperless/dist/index.js";
-import { PAPERLESS_SOURCE_TYPE } from "../packages/GitBible.Research.Load.Paperless/dist/index.js";
+import { PaperlessExtractOrchestrator } from "../packages/Marginalia.Research.Extract.Paperless/dist/index.js";
+import { PAPERLESS_SOURCE_TYPE } from "../packages/Marginalia.Research.Load.Paperless/dist/index.js";
 
 test("PaperlessExtractOrchestrator processes non-completed docs and tracks counters", async () => {
   const downloads = [];
