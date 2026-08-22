@@ -21,6 +21,42 @@ Node 22 or newer.
 
 This package contains the main processing and persistence primitives used after extraction.
 
+## Page Text References
+
+Use `extractPageReferences` when you have a single page of document text and need the same JSON shape used by exported reference shards.
+
+```ts
+import { extractPageReferences } from "@marginalia/research-transform";
+
+const pageReferences = extractPageReferences({
+	text: "Ephesians 5:3 is mentioned here.",
+	documentId: "document-123",
+	pageNumber: 7,
+});
+
+console.log(pageReferences.json);
+console.log(pageReferences.referenceCount);
+```
+
+`pageReferences.json` is a pretty-printed JSON array of shard-style entries:
+
+```json
+[
+	{
+		"ref": "EPH.5.3",
+		"raw": "Ephesians 5:3",
+		"occurrences": [
+			{
+				"documentId": "document-123",
+				"page": 7
+			}
+		]
+	}
+]
+```
+
+Ranges are expanded into verse entries in the JSON output, but `referenceCount` counts raw citations. For example, `Romans 10:9-10` contributes two verse entries and one reference count.
+
 ## Shard Export
 
 `exportAdaptiveShards` writes verse data to a set of JSON shard files and a `manifest.json` index alongside them.

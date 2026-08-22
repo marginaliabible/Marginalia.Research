@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 
 import {
   exportAdaptiveShards,
+  extractPageReferences,
   parseScriptureHits,
 } from "../packages/Marginalia.Research.Transform/dist/index.js";
 
@@ -92,6 +93,21 @@ test("parseScriptureHits supports compact numeric aliases for numbered books", (
 
   const refs = result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`);
   assert.deepEqual(refs, ["1CO.9.11", "2TH.3.6", "3JN.1.2"]);
+});
+
+test("extractPageReferences returns shard JSON and raw reference count", () => {
+  const result = extractPageReferences({
+    text: "Romans 10:9-10 is one citation; Eph 5:3 is another.",
+    documentId: "doc-7",
+    pageNumber: 12,
+  });
+
+  assert.equal(result.referenceCount, 2);
+  assert.deepEqual(result.entries.map((entry) => entry.ref), ["EPH.5.3", "ROM.10.10", "ROM.10.9"]);
+
+  const parsedJson = JSON.parse(result.json);
+  assert.deepEqual(parsedJson, result.entries);
+  assert.deepEqual(parsedJson[1].occurrences, [{ documentId: "doc-7", page: 12 }]);
 });
 
 test("exportAdaptiveShards escalates to verse-level shards when thresholds are exceeded", async () => {

@@ -1,4 +1,5 @@
 export * from "./output/shardExporter.js";
+export * from "./pageReferences.js";
 export * from "./parser.js";
 export * from "./storage/sqlite/checkpointStore.js";
 export * from "./storage/sqlite/database.js";
