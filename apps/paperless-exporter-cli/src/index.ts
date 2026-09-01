@@ -127,19 +127,19 @@ async function main(): Promise<void> {
 
 		const hits = repository.listVerseHits(PAPERLESS_SOURCE_TYPE);
 		const documents = repository.listDocuments(PAPERLESS_SOURCE_TYPE);
-		const manifest = await exportAdaptiveShards(hits, documents, {
+		const paperlessPublicUrl = stripTrailingSlash(options.paperlessPublicUrl);
+		const resources = await exportAdaptiveShards(hits, documents, {
 			outputDir: options.outputDir,
 			sourceMetadata: {
-				sourceType: PAPERLESS_SOURCE_TYPE,
-				baseUrl: options.paperlessPublicUrl,
-				documentUrlTemplate: "{baseUrl}/api/documents/{documentId}/preview/#page={pageNumber}",
+				name: PAPERLESS_SOURCE_TYPE,
+				documentStoreAddress: `${paperlessPublicUrl}/api/documents/{documentId}/preview/#page={pageNumber}`,
 			},
 			bookThresholdBytes: options.bookThresholdBytes,
 			chapterThresholdBytes: options.chapterThresholdBytes,
 		}, options.includeChapters ? repository : undefined, options.includeChapters ? PAPERLESS_SOURCE_TYPE : undefined);
 
 		spinner.stop();
-		console.log(`Exported ${manifest.shards.length} shard files.`);
+		console.log(`Exported ${resources.shards.length} shard files.`);
 	}
 
 	db.close();
@@ -248,6 +248,10 @@ function splitCsvValues(value: string): string[] {
 function resolveCliAppDir(moduleUrl: string): string {
 	const modulePath = fileURLToPath(moduleUrl);
 	return dirname(dirname(modulePath));
+}
+
+function stripTrailingSlash(value: string): string {
+	return value.replace(/\/+$/, "");
 }
 
 function toPositiveInt(value: string | undefined, fallback: number): number {

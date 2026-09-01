@@ -1,0 +1,242 @@
+
+/**
+ * Prepare documents for export, enriching with chapter data from the repository if available.
+ * Chapters are only included if they were successfully extracted and stored.
+ * If no chapters exist for a document, the chapters field is omitted entirely (not an empty array).
+ */
+function prepareExportDocuments(
+  documents: StoredDocument[],
+  repository: SqliteResearchRepository | undefined,
+  sourceType: string | undefined,
+): ExportDocument[] {
+  const result: ExportDocument[] = [];
+
+  for (const doc of documents) {
+    const exportDoc: ExportDocument = {
+      documentId: doc.documentId,
+      title: doc.title,
+      tags: doc.tags ?? [],
+    };
+
+    // Attempt to fetch chapters if repository and sourceType are available
+    if (repository && sourceType) {
+      const chapters = repository.getChapters(sourceType, doc.documentId);
+
+      if (chapters.length > 0) {
+        // Transform stored chapters to export format (title + page)
+        // Use resolvedPdfPage (actual PDF page number) so consumers can link directly to the PDF page.
+        // Fall back to printedPage if resolution wasn't available.
+        exportDoc.chapters = chapters.map(ch => ({
+          title: ch.title,
+          page: ch.resolvedPdfPage ?? ch.printedPage,
+        }));
+      }
+      // If no chapters or retrieval failed, chapters field is omitted
+    }
+
+    result.push(exportDoc);
+  }
+
+  return result;
+}
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { StoredDocument, StoredVerseHit } from "../storage/sqlite/repository.js";
+import type { SqliteResearchRepository } from "../storage/sqlite/repository.js";
+
+export interface ShardVerseHit {
+  book: string;
+  chapter: number;
+  verse: number;
+  rawRef: string;
+  documentId: string;
+  pageNumber: number;
+}
+
+export interface Occurrence {
+  documentId: string;
+  page: number;
+}
+
+export interface VerseEntry {
+  ref: string;
+  raw: string;
+  occurrences: Occurrence[];
+}
+
+export interface PageReferenceExport {
+  entries: VerseEntry[];
+  referenceCount: number;
+}
+
+/**
+ * Chapter entry for document export.
+ * Only included in documents.json if chapters were successfully extracted and exceeded confidence threshold.
+ */
+export interface ExportChapter {
+  title: string;
+  page: number; // printed page number from TOC
+}
+
+/**
+ * Document for export to documents.json.
+ * Includes optional chapters array if TOC extraction was successful.
+ */
+export interface ExportDocument {
+  documentId: string;
+  title: string;
+  tags: string[];
+  chapters?: ExportChapter[]; // Omitted entirely if no chapters were extracted
+}
+
+export interface ShardExporterOptions {
+  outputDir: string;
+  sourceMetadata: ExportSourceMetadata;
+  bookThresholdBytes: number;
+  chapterThresholdBytes: number;
+}
+
+export interface ExportSourceMetadata {
+  name: string;
+  documentStoreAddress?: string;
+}
+
+export interface ExportResources {
+  modifiedOn: string;
+  shards: Array<{
+    file: string;
+    scope: "book" | "chapter" | "verse";
+    refPrefix: string;
+  }>;
+}
+
+export async function exportAdaptiveShards(
+  hits: StoredVerseHit[],
+  documents: StoredDocument[],
+  options: ShardExporterOptions,
+  repository?: SqliteResearchRepository,
+  sourceType?: string,
+): Promise<ExportResources> {
+  await mkdir(options.outputDir, { recursive: true });
+  const shardsDir = join(options.outputDir, "references");
+  await mkdir(shardsDir, { recursive: true });
+
+  const entries = foldHits(hits);
+  const groupedByBook = groupBy(entries, (entry) => entry.ref.split(".")[0] ?? "UNK");
+
+  const resources: ExportResources = {
+    modifiedOn: new Date().toISOString(),
+    shards: [],
+  };
+
+  for (const [book, bookEntries] of groupedByBook.entries()) {
+    const bookFile = `${book}.json`;
+    const bookPayload = JSON.stringify(bookEntries, null, 2);
+
+    // If the entire book fits under the threshold, write it out as a single shard
+    if (Buffer.byteLength(bookPayload, "utf8") <= options.bookThresholdBytes) {
+      await writeFile(join(shardsDir, bookFile), bookPayload, "utf8");
+      resources.shards.push({ file: bookFile, scope: "book", refPrefix: book });
+      continue;
+    }
+
+    const chapters = groupBy(bookEntries, (entry) => entry.ref.split(".")[1] ?? "0");
+    for (const [chapter, chapterEntries] of chapters.entries()) {
+      const chapterFile = `${book}.${chapter}.json`;
+      const chapterPayload = JSON.stringify(chapterEntries, null, 2);
+
+      // If the chapter fits under the chapter threshold, write it out as a chapter-level shard
+      if (Buffer.byteLength(chapterPayload, "utf8") <= options.chapterThresholdBytes) {
+        await writeFile(join(shardsDir, chapterFile), chapterPayload, "utf8");
+        resources.shards.push({ file: chapterFile, scope: "chapter", refPrefix: `${book}.${chapter}` });
+        continue;
+      }
+      // If the chapter  is too big, break it down to verse-level shards
+      for (const verseEntry of chapterEntries) {
+        const verseFile = `${verseEntry.ref}.json`;
+        await writeFile(join(shardsDir, verseFile), JSON.stringify([verseEntry], null, 2), "utf8");
+        resources.shards.push({ file: verseFile, scope: "verse", refPrefix: verseEntry.ref });
+      }
+    }
+  }
+
+  await writeFile(
+    join(options.outputDir, "library.json"),
+    JSON.stringify(
+      {
+        name: options.sourceMetadata.name,
+        modifiedOn: resources.modifiedOn,
+        ...(options.sourceMetadata.documentStoreAddress
+          ? { documentStoreAddress: options.sourceMetadata.documentStoreAddress }
+          : {}),
+        source: "resources.json",
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+
+  await writeFile(join(options.outputDir, "resources.json"), JSON.stringify(resources, null, 2), "utf8");
+  // Prepare documents for export, enriching with chapters if available
+  const exportDocs = prepareExportDocuments(documents, repository, sourceType);
+
+  await writeFile(join(options.outputDir, "documents.json"), JSON.stringify({ documents: exportDocs }, null, 2), "utf8");
+  return resources;
+}
+
+export function formatVerseHitsAsShardEntries(hits: ShardVerseHit[]): VerseEntry[] {
+  return foldHits(hits);
+}
+
+export function countRawVerseReferences(hits: ShardVerseHit[]): number {
+  const rawReferences = new Set<string>();
+
+  for (const hit of hits) {
+    rawReferences.add(`${hit.documentId}|${hit.pageNumber}|${hit.rawRef}`);
+  }
+
+  return rawReferences.size;
+}
+
+function foldHits(hits: ShardVerseHit[]): VerseEntry[] {
+  const index = new Map<string, VerseEntry>();
+
+  for (const hit of hits) {
+    const ref = `${hit.book}.${hit.chapter}.${hit.verse}`;
+    const key = `${ref}|${hit.rawRef}`;
+
+    if (!index.has(key)) {
+      index.set(key, {
+        ref,
+        raw: hit.rawRef,
+        occurrences: [],
+      });
+    }
+
+    const current = index.get(key);
+    if (!current) {
+      continue;
+    }
+
+    current.occurrences.push({
+      documentId: hit.documentId,
+      page: hit.pageNumber,
+    });
+  }
+
+  return [...index.values()].sort((a, b) => a.ref.localeCompare(b.ref));
+}
+
+function groupBy<T>(list: T[], keySelector: (item: T) => string): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+
+  for (const item of list) {
+    const key = keySelector(item);
+    const bucket = grouped.get(key) ?? [];
+    bucket.push(item);
+    grouped.set(key, bucket);
+  }
+
+  return grouped;
+}

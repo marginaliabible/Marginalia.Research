@@ -139,30 +139,35 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
       { documentId: "doc-1", title: "Doc 1", tags: ["Series"] },
     ];
 
-    const manifest = await exportAdaptiveShards(hits, documents, {
+    const resourcesExport = await exportAdaptiveShards(hits, documents, {
       outputDir,
       sourceMetadata: {
-        sourceType: "Paperless",
-        baseUrl: "https://paperless.example.com",
-        documentUrlTemplate: "{baseUrl}/api/documents/{documentId}/preview/#page={pageNumber}",
+        name: "Paperless",
+        documentStoreAddress: "https://paperless.example.com/api/documents/{documentId}/preview/#page={pageNumber}",
       },
       bookThresholdBytes: 1,
       chapterThresholdBytes: 1,
     });
 
-    assert.equal(manifest.shards.every((shard) => shard.scope === "verse"), true);
+    assert.equal(resourcesExport.shards.every((shard) => shard.scope === "verse"), true);
     assert.deepEqual(
-      manifest.shards.map((shard) => shard.file).sort(),
+      resourcesExport.shards.map((shard) => shard.file).sort(),
       ["ROM.10.8.json", "ROM.10.9.json"],
     );
 
-    const configContent = await readFile(join(outputDir, "config.json"), "utf8");
-    const config = JSON.parse(configContent);
-    assert.equal(config.source.sourceType, "Paperless");
-    assert.equal(config.source.baseUrl, "https://paperless.example.com");
+    const libraryContent = await readFile(join(outputDir, "library.json"), "utf8");
+    const library = JSON.parse(libraryContent);
+    assert.equal(library.name, "Paperless");
+    assert.equal(library.source, "resources.json");
+    assert.equal(library.documentStoreAddress, "https://paperless.example.com/api/documents/{documentId}/preview/#page={pageNumber}");
+
+    const resourcesContent = await readFile(join(outputDir, "resources.json"), "utf8");
+    const resources = JSON.parse(resourcesContent);
+    assert.equal(resources.modifiedOn, library.modifiedOn);
+    assert.equal(Array.isArray(resources.shards), true);
 
     const docsContent = await readFile(join(outputDir, "documents.json"), "utf8");
-    const docs = JSON.parse(docsContent);
+    const docs = JSON.parse(docsContent).documents;
     assert.equal(docs.length, 1);
     assert.equal(docs[0].documentId, "doc-1");
     assert.equal(docs[0].title, "Doc 1");

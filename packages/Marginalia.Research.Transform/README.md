@@ -59,14 +59,16 @@ Ranges are expanded into verse entries in the JSON output, but `referenceCount` 
 
 ## Shard Export
 
-`exportAdaptiveShards` writes verse data to a set of JSON shard files and a `manifest.json` index alongside them.
+`exportAdaptiveShards` writes verse data to a set of JSON shard files, a `library.json` source file, a `resources.json` shard index, and a companion `documents.json` file.
 
-### manifest.json
+### resources.json
 
-The manifest is a table of contents for the shard files. Each entry in `shards` has:
+The resources file is a table of contents for the shard files. It has a required `modifiedOn` timestamp and a required `shards` array. Each entry in `shards` has:
 - `file` — filename of the shard (e.g. `ROM.json`)
 - `scope` — granularity of the shard: `"book"`, `"chapter"`, or `"verse"`
 - `refPrefix` — the Bible reference prefix covered by that shard (e.g. `"ROM"`, `"ROM.8"`, `"ROM.8.1"`)
+
+Optional fields include `name`, `documentStoreAddress`, `documentManifestAddress`, and `referencesAddress` when a source needs to override the parent `library.json` conventions.
 
 Scopes are mutually exclusive per book: a book is written as a single shard unless it exceeds `bookThresholdBytes`, in which case it is split into chapter shards; chapters that exceed `chapterThresholdBytes` are further split into per-verse shards.
 

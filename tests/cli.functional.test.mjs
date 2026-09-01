@@ -70,8 +70,8 @@ test("CLI transform stage processes pages and --restart clears checkpoints", asy
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /Transformed 1 pages into verse hits\./);
 
-    const manifestPath = join(outputDir, "manifest.json");
-    assert.equal(await fileExists(manifestPath), false);
+    const resourcesPath = join(outputDir, "resources.json");
+    assert.equal(await fileExists(resourcesPath), false);
 
     const verifyDb = openResearchDatabase(dbPath);
     const row = verifyDb
@@ -132,12 +132,12 @@ test("CLI export stage uses threshold flags to escalate shard scope", async () =
     assert.equal(exportRun.status, 0, exportRun.stderr);
     assert.match(exportRun.stdout, /Exported 2 shard files\./);
 
-    const manifestPath = join(outputDir, "manifest.json");
-    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    const resourcesPath = join(outputDir, "resources.json");
+    const resources = JSON.parse(await readFile(resourcesPath, "utf8"));
 
-    assert.equal(Array.isArray(manifest.shards), true);
-    assert.equal(manifest.shards.length, 2);
-    assert.equal(manifest.shards.every((shard) => shard.scope === "verse"), true);
+    assert.equal(Array.isArray(resources.shards), true);
+    assert.equal(resources.shards.length, 2);
+    assert.equal(resources.shards.every((shard) => shard.scope === "verse"), true);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

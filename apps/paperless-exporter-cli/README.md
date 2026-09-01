@@ -142,9 +142,9 @@ npx paperless-exporter --api-token YOUR_TOKEN --paperless-url http://127.0.0.1:8
 ```
 
 ## Outputs
-1. config.json in --output-dir with source metadata
-2. documents.json in --output-dir listing all processed documents
-3. manifest.json in --output-dir listing generated shard files
+1. library.json in --output-dir with source metadata
+2. resources.json in --output-dir listing generated shard files
+3. documents.json in --output-dir with a documents array for all processed documents
 4. JSON shards in --output-dir/references/
 
 ## Resume Behavior

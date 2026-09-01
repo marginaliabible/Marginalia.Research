@@ -3,5 +3,5 @@ dist/
 *.db
 *.db-wal
 *.db-shm
-output/
 /work
+apps/paperless-exporter-cli/output
