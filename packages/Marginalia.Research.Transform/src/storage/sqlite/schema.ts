@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 
-export const CURRENT_SCHEMA_VERSION = "4";
+export const CURRENT_SCHEMA_VERSION = "5";
 
 export function initializeSchema(db: DatabaseSync): void {
   db.exec("PRAGMA journal_mode=WAL;");
@@ -17,6 +17,7 @@ export function initializeSchema(db: DatabaseSync): void {
       doc_id TEXT NOT NULL,
       title TEXT NOT NULL,
       tags TEXT,
+      hash TEXT,
       added_date TEXT,
       status TEXT NOT NULL DEFAULT 'new',
       UNIQUE(source_type, doc_id)
@@ -68,6 +69,7 @@ export function initializeSchema(db: DatabaseSync): void {
   `);
 
   ensureSourceDocumentsTagsColumn(db);
+  ensureSourceDocumentsHashColumn(db);
 
   const upsertSchemaVersion = db.prepare(`
     INSERT INTO schema_meta (key, value)
@@ -85,5 +87,16 @@ function ensureSourceDocumentsTagsColumn(db: DatabaseSync): void {
   const hasTagsColumn = rows.some((row) => row.name === "tags");
   if (!hasTagsColumn) {
     db.exec("ALTER TABLE source_documents ADD COLUMN tags TEXT;");
+  }
+}
+
+function ensureSourceDocumentsHashColumn(db: DatabaseSync): void {
+  const rows = db.prepare("PRAGMA table_info(source_documents);").all() as Array<{
+    name?: string;
+  }>;
+
+  const hasHashColumn = rows.some((row) => row.name === "hash");
+  if (!hasHashColumn) {
+    db.exec("ALTER TABLE source_documents ADD COLUMN hash TEXT;");
   }
 }

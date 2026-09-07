@@ -16,6 +16,7 @@ function prepareExportDocuments(
       documentId: doc.documentId,
       title: doc.title,
       tags: doc.tags ?? [],
+      ...(doc.hash ? { hash: doc.hash } : {}),
     };
 
     // Attempt to fetch chapters if repository and sourceType are available
@@ -86,6 +87,7 @@ export interface ExportDocument {
   documentId: string;
   title: string;
   tags: string[];
+  hash?: string; // SHA-256 hash of the originating file, when known
   chapters?: ExportChapter[]; // Omitted entirely if no chapters were extracted
 }
 
@@ -94,6 +96,7 @@ export interface ShardExporterOptions {
   sourceMetadata: ExportSourceMetadata;
   bookThresholdBytes: number;
   chapterThresholdBytes: number;
+  prettyPrint?: boolean;
 }
 
 export interface ExportSourceMetadata {
@@ -131,7 +134,7 @@ export async function exportAdaptiveShards(
 
   for (const [book, bookEntries] of groupedByBook.entries()) {
     const bookFile = `${book}.json`;
-    const bookPayload = JSON.stringify(bookEntries, null, 2);
+    const bookPayload = serializeJson(bookEntries, options.prettyPrint);
 
     // If the entire book fits under the threshold, write it out as a single shard
     if (Buffer.byteLength(bookPayload, "utf8") <= options.bookThresholdBytes) {
@@ -143,7 +146,7 @@ export async function exportAdaptiveShards(
     const chapters = groupBy(bookEntries, (entry) => entry.ref.split(".")[1] ?? "0");
     for (const [chapter, chapterEntries] of chapters.entries()) {
       const chapterFile = `${book}.${chapter}.json`;
-      const chapterPayload = JSON.stringify(chapterEntries, null, 2);
+      const chapterPayload = serializeJson(chapterEntries, options.prettyPrint);
 
       // If the chapter fits under the chapter threshold, write it out as a chapter-level shard
       if (Buffer.byteLength(chapterPayload, "utf8") <= options.chapterThresholdBytes) {
@@ -154,7 +157,7 @@ export async function exportAdaptiveShards(
       // If the chapter  is too big, break it down to verse-level shards
       for (const verseEntry of chapterEntries) {
         const verseFile = `${verseEntry.ref}.json`;
-        await writeFile(join(shardsDir, verseFile), JSON.stringify([verseEntry], null, 2), "utf8");
+        await writeFile(join(shardsDir, verseFile), serializeJson([verseEntry], options.prettyPrint), "utf8");
         resources.shards.push({ file: verseFile, scope: "verse", refPrefix: verseEntry.ref });
       }
     }
@@ -162,7 +165,7 @@ export async function exportAdaptiveShards(
 
   await writeFile(
     join(options.outputDir, "library.json"),
-    JSON.stringify(
+    serializeJson(
       {
         name: options.sourceMetadata.name,
         modifiedOn: resources.modifiedOn,
@@ -171,17 +174,20 @@ export async function exportAdaptiveShards(
           : {}),
         source: "resources.json",
       },
-      null,
-      2,
+      options.prettyPrint,
     ),
     "utf8",
   );
 
-  await writeFile(join(options.outputDir, "resources.json"), JSON.stringify(resources, null, 2), "utf8");
+  await writeFile(join(options.outputDir, "resources.json"), serializeJson(resources, options.prettyPrint), "utf8");
   // Prepare documents for export, enriching with chapters if available
   const exportDocs = prepareExportDocuments(documents, repository, sourceType);
 
-  await writeFile(join(options.outputDir, "documents.json"), JSON.stringify({ documents: exportDocs }, null, 2), "utf8");
+  await writeFile(
+    join(options.outputDir, "documents.json"),
+    serializeJson({ documents: exportDocs }, options.prettyPrint),
+    "utf8",
+  );
   return resources;
 }
 
@@ -197,6 +203,10 @@ export function countRawVerseReferences(hits: ShardVerseHit[]): number {
   }
 
   return rawReferences.size;
+}
+
+function serializeJson(value: unknown, prettyPrint = false): string {
+  return JSON.stringify(value, null, prettyPrint ? 2 : undefined);
 }
 
 function foldHits(hits: ShardVerseHit[]): VerseEntry[] {

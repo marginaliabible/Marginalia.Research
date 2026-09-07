@@ -23,7 +23,7 @@ This package contains the main processing and persistence primitives used after 
 
 ## Page Text References
 
-Use `extractPageReferences` when you have a single page of document text and need the same JSON shape used by exported reference shards.
+Use `extractPageReferences` when you have a single page of document text and need the same JSON shape used by exported reference shards. Its JSON output is compact by default to avoid wasting storage space. Pass `{ prettyPrint: true }` as the second argument when running it locally for inspection or tests.
 
 ```ts
 import { extractPageReferences } from "@marginalia/research-transform";
@@ -38,7 +38,7 @@ console.log(pageReferences.json);
 console.log(pageReferences.referenceCount);
 ```
 
-`pageReferences.json` is a pretty-printed JSON array of shard-style entries:
+`pageReferences.json` is a compact JSON array of shard-style entries by default:
 
 ```json
 [
@@ -55,11 +55,17 @@ console.log(pageReferences.referenceCount);
 ]
 ```
 
+For readable local output:
+
+```ts
+const pageReferences = extractPageReferences(candidate, { prettyPrint: true });
+```
+
 Ranges are expanded into verse entries in the JSON output, but `referenceCount` counts raw citations. For example, `Romans 10:9-10` contributes two verse entries and one reference count.
 
 ## Shard Export
 
-`exportAdaptiveShards` writes verse data to a set of JSON shard files, a `library.json` source file, a `resources.json` shard index, and a companion `documents.json` file.
+`exportAdaptiveShards` writes verse data to a set of compact JSON shard files, a `library.json` source file, a `resources.json` shard index, and a companion `documents.json` file. Pass `{ prettyPrint: true }` in the options when running a local export and readable files are useful.
 
 ### resources.json
 

@@ -25,6 +25,7 @@ export interface StoredDocument {
   documentId: string;
   title: string;
   tags: string[];
+  hash?: string;
 }
 
 export interface StoredChapter {
@@ -49,10 +50,10 @@ export class SqliteResearchRepository {
 
   public constructor(private readonly db: DatabaseSync) {
     this.upsertDocumentStmt = this.db.prepare(`
-      INSERT INTO source_documents (source_type, doc_id, title, tags, added_date, status)
-      VALUES (?, ?, ?, ?, ?, 'loaded')
+      INSERT INTO source_documents (source_type, doc_id, title, tags, hash, added_date, status)
+      VALUES (?, ?, ?, ?, ?, ?, 'loaded')
       ON CONFLICT(source_type, doc_id)
-      DO UPDATE SET title=excluded.title, tags=excluded.tags, added_date=excluded.added_date;
+      DO UPDATE SET title=excluded.title, tags=excluded.tags, hash=excluded.hash, added_date=excluded.added_date;
     `);
 
     this.upsertPageStmt = this.db.prepare(`
@@ -106,6 +107,7 @@ export class SqliteResearchRepository {
       meta.id,
       meta.title,
       serializeDocumentTags(meta.tags),
+      meta.hash ?? null,
       meta.createdAt ?? null,
     );
     return this.getDocumentRowId(meta.sourceType, meta.id);
@@ -225,13 +227,13 @@ export class SqliteResearchRepository {
   public listDocuments(sourceType?: string): StoredDocument[] {
     const query = sourceType
       ? `
-      SELECT d.doc_id AS documentId, d.title, d.tags
+      SELECT d.doc_id AS documentId, d.title, d.tags, d.hash
       FROM source_documents d
       WHERE d.source_type = ?
       ORDER BY d.doc_id;
     `
       : `
-      SELECT d.doc_id AS documentId, d.title, d.tags
+      SELECT d.doc_id AS documentId, d.title, d.tags, d.hash
       FROM source_documents d
       ORDER BY d.doc_id;
     `;
@@ -244,6 +246,7 @@ export class SqliteResearchRepository {
       documentId: String(row.documentId ?? ""),
       title: String(row.title ?? ""),
       tags: deserializeDocumentTags(row.tags),
+      ...(row.hash ? { hash: String(row.hash) } : {}),
     }));
   }
 

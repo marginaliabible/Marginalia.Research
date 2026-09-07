@@ -6,6 +6,7 @@ export interface DocumentMeta {
   tags?: string[];
   content?: string;
   originalFileName?: string;
+  hash?: string;
 }
 
 export interface LoadResult {

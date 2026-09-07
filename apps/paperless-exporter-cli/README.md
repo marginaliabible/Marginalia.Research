@@ -28,10 +28,12 @@ npx paperless-exporter --api-token YOUR_TOKEN
 ## Environment Variables
 1. PAPERLESS_URL
 2. PAPERLESS_TOKEN
+3. PRETTY_PRINT_JSON
 
 Defaults:
 1. PAPERLESS_URL defaults to http://127.0.0.1:8000/
 2. PAPERLESS_TOKEN has no default and is required unless --api-token is provided
+3. PRETTY_PRINT_JSON defaults to false. Set it to true for readable local export files.
 
 ## Main Flags
 1. --paperless-url

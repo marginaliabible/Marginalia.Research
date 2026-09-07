@@ -104,10 +104,25 @@ test("extractPageReferences returns shard JSON and raw reference count", () => {
 
   assert.equal(result.referenceCount, 2);
   assert.deepEqual(result.entries.map((entry) => entry.ref), ["EPH.5.3", "ROM.10.10", "ROM.10.9"]);
+  assert.equal(result.json.includes("\n"), false);
 
   const parsedJson = JSON.parse(result.json);
   assert.deepEqual(parsedJson, result.entries);
   assert.deepEqual(parsedJson[1].occurrences, [{ documentId: "doc-7", page: 12 }]);
+});
+
+test("extractPageReferences can pretty print JSON for local inspection", () => {
+  const result = extractPageReferences(
+    {
+      text: "Ephesians 5:3 is mentioned here.",
+      documentId: "doc-8",
+      pageNumber: 7,
+    },
+    { prettyPrint: true },
+  );
+
+  assert.equal(result.json.includes("\n"), true);
+  assert.deepEqual(JSON.parse(result.json), result.entries);
 });
 
 test("exportAdaptiveShards escalates to verse-level shards when thresholds are exceeded", async () => {
@@ -136,7 +151,7 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
     ];
 
     const documents = [
-      { documentId: "doc-1", title: "Doc 1", tags: ["Series"] },
+      { documentId: "doc-1", title: "Doc 1", tags: ["Series"], hash: "deadbeef" },
     ];
 
     const resourcesExport = await exportAdaptiveShards(hits, documents, {
@@ -156,6 +171,7 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
     );
 
     const libraryContent = await readFile(join(outputDir, "library.json"), "utf8");
+    assert.equal(libraryContent.includes("\n"), false);
     const library = JSON.parse(libraryContent);
     assert.equal(library.name, "Paperless");
     assert.equal(library.source, "resources.json");
@@ -172,6 +188,7 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
     assert.equal(docs[0].documentId, "doc-1");
     assert.equal(docs[0].title, "Doc 1");
     assert.deepEqual(docs[0].tags, ["Series"]);
+    assert.equal(docs[0].hash, "deadbeef");
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

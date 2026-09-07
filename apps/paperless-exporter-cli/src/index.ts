@@ -28,6 +28,7 @@ interface CliOptions {
 	bookThresholdBytes: number;
 	chapterThresholdBytes: number;
 	includeChapters: boolean;
+	prettyPrint: boolean;
 }
 
 async function main(): Promise<void> {
@@ -136,6 +137,7 @@ async function main(): Promise<void> {
 			},
 			bookThresholdBytes: options.bookThresholdBytes,
 			chapterThresholdBytes: options.chapterThresholdBytes,
+			prettyPrint: options.prettyPrint,
 		}, options.includeChapters ? repository : undefined, options.includeChapters ? PAPERLESS_SOURCE_TYPE : undefined);
 
 		spinner.stop();
@@ -235,6 +237,7 @@ function parseCliOptions(args: string[]): CliOptions {
 		bookThresholdBytes: toPositiveInt(map.get("--book-threshold"), 500_000),
 		chapterThresholdBytes: toPositiveInt(map.get("--chapter-threshold"), 100_000),
 		includeChapters,
+		prettyPrint: process.env.PRETTY_PRINT_JSON === "true",
 	};
 }
 

@@ -8,13 +8,20 @@ export interface PageReferenceResult {
   referenceCount: number;
 }
 
-export function extractPageReferences(candidate: ParseCandidate): PageReferenceResult {
+export interface ExtractPageReferencesOptions {
+  prettyPrint?: boolean;
+}
+
+export function extractPageReferences(
+  candidate: ParseCandidate,
+  options: ExtractPageReferencesOptions = {},
+): PageReferenceResult {
   const parsed = parseScriptureHits(candidate);
   const entries = formatVerseHitsAsShardEntries(parsed.hits);
 
   return {
     entries,
-    json: JSON.stringify(entries, null, 2),
+    json: JSON.stringify(entries, null, options.prettyPrint ? 2 : undefined),
     referenceCount: countRawVerseReferences(parsed.hits),
   };
 }
