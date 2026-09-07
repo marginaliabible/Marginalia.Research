@@ -8,6 +8,7 @@
     { "path": "packages/Marginalia.Research.Extract.Paperless" },
     { "path": "packages/Marginalia.Research.Transform" },
     { "path": "packages/Marginalia.Research.Transform.Paperless" },
+    { "path": "packages/Marginalia.Research.Transform.Reshard" },
     { "path": "apps/paperless-exporter-cli" }
   ]
 }

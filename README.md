@@ -27,6 +27,9 @@ Reference parsing, dedupe, SQLite-backed storage, and shard export helpers.
 7. `@marginalia/research-transform-paperless`
 Paperless-focused transform and export orchestration.
 
+8. `@marginalia/research-transform-reshard`
+Rebuild shard files from an existing `resources.json` export when configured size thresholds are exceeded.
+
 ## CLI
 
 1. `@marginalia/paperless-exporter-cli`

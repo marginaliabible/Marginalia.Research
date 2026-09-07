@@ -147,6 +147,10 @@ export class SqliteResearchRepository {
     }
   }
 
+  public appendVerseHit(pageId: number, hit: VerseHit): void {
+    this.insertVerseHitStmt.run(pageId, hit.book, hit.chapter, hit.verse, hit.rawRef);
+  }
+
   public listPages(sourceType?: string): StoredPage[] {
     const query = sourceType
       ? `
