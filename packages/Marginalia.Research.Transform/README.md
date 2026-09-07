@@ -82,3 +82,19 @@ To resolve a reference (e.g. `ROM.8.1`), look up shards in order of specificity:
 1. `refPrefix === "ROM.8.1"` (verse)
 2. `refPrefix === "ROM.8"` (chapter)
 3. `refPrefix === "ROM"` (book)
+
+### Incremental Patching
+
+Use `Patch` to update an existing export when new page processing produces shard JSON without regenerating every shard:
+
+```ts
+import { Patch } from "@marginalia/research-transform";
+
+await Patch("/path/to/resources.json", [pageReferences.json]);
+```
+
+The first argument is the local path to `resources.json`. `Patch` resolves `documentManifestAddress` and `referencesAddress` from that resource file, falling back to `documents.json` and `references/` relative to the resource file. It first validates every distinct `documentId` in the incoming shard JSON, so an unknown document fails before any output is changed. For those document IDs, existing occurrences in the incoming references' target shards are replaced with the incoming occurrences while occurrences from other documents and unrelated shards are preserved. Reapplying the same patch is idempotent.
+
+Only target shard files are read; the complete resource shard set is not scanned. A reference not covered by the current resource index is added to a new book-level shard, such as `GEN.json`, and that shard is added to `resources.shards`. `Patch` currently works with local filesystem exports; object-storage support should be provided by a future storage adapter.
+
+**Note** Due to the nature of the method, `Patch` does not presently support remote `resources.json` files containing remote URLs for `documentManifestAddress` or `referencesAddress`.

@@ -40,8 +40,8 @@ function prepareExportDocuments(
 
   return result;
 }
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { StoredDocument, StoredVerseHit } from "../storage/sqlite/repository.js";
 import type { SqliteResearchRepository } from "../storage/sqlite/repository.js";
 
@@ -111,6 +111,19 @@ export interface ExportResources {
     scope: "book" | "chapter" | "verse";
     refPrefix: string;
   }>;
+  documentManifestAddress?: string;
+  referencesAddress?: string;
+}
+
+interface ExportDocumentsFile {
+  documents: Array<Pick<ExportDocument, "documentId">>;
+}
+
+interface PatchTarget {
+  file: string;
+  scope: "book" | "chapter" | "verse";
+  refPrefix: string;
+  entries: Map<string, VerseEntry>;
 }
 
 export async function exportAdaptiveShards(
@@ -191,6 +204,58 @@ export async function exportAdaptiveShards(
   return resources;
 }
 
+/**
+ * Replace occurrences for the documents represented by newShards without loading every shard at once.
+ */
+export async function Patch(resourcesPath: string, newShards: string[]): Promise<ExportResources> {
+  const resources = parseResources(await readFile(resourcesPath, "utf8"));
+  const documentsManifestPath = resolveResourceFile(resourcesPath, resources.documentManifestAddress ?? "documents.json");
+  const referencesDir = resolveResourceDirectory(resourcesPath, resources.referencesAddress ?? "references/");
+  const incoming = buildPatchTargets(newShards, resources.shards);
+  const documentIds = new Set<string>();
+
+  for (const target of incoming.values()) {
+    for (const entry of target.entries.values()) {
+      for (const occurrence of entry.occurrences) {
+        documentIds.add(occurrence.documentId);
+      }
+    }
+  }
+
+  const documents = parseDocuments(await readFile(documentsManifestPath, "utf8"));
+  const knownDocumentIds = new Set(documents.documents.map(document => document.documentId));
+  const unknownDocumentIds = [...documentIds].filter(documentId => !knownDocumentIds.has(documentId));
+  if (unknownDocumentIds.length > 0) {
+    throw new Error(`Patch contains document IDs not contained in the affiliated documents.json: ${unknownDocumentIds.join(", ")}`);
+  }
+
+  for (const [file, target] of incoming) {
+    if (!resources.shards.some(shard => shard.file === file)) {
+      continue;
+    }
+    const shardPath = join(referencesDir, file);
+    const entries = await readShard(shardPath);
+    const patchedEntries = replaceDocumentOccurrences(entries, target.entries, documentIds);
+
+    if (JSON.stringify(patchedEntries) !== JSON.stringify(entries)) {
+      await writeFile(shardPath, serializeJson(patchedEntries), "utf8");
+    }
+  }
+
+  for (const [file, target] of incoming) {
+    if (resources.shards.some(shard => shard.file === file)) {
+      continue;
+    }
+
+    await writeFile(join(referencesDir, file), serializeJson([...target.entries.values()]), "utf8");
+    resources.shards.push({ file, scope: target.scope, refPrefix: target.refPrefix });
+  }
+
+  resources.modifiedOn = new Date().toISOString();
+  await writeFile(resourcesPath, serializeJson(resources), "utf8");
+  return resources;
+}
+
 export function formatVerseHitsAsShardEntries(hits: ShardVerseHit[]): VerseEntry[] {
   return foldHits(hits);
 }
@@ -207,6 +272,174 @@ export function countRawVerseReferences(hits: ShardVerseHit[]): number {
 
 function serializeJson(value: unknown, prettyPrint = false): string {
   return JSON.stringify(value, null, prettyPrint ? 2 : undefined);
+}
+
+function parseResources(content: string): ExportResources {
+  const parsed: unknown = JSON.parse(content);
+  if (!isRecord(parsed) || typeof parsed.modifiedOn !== "string" || !Array.isArray(parsed.shards)) {
+    throw new Error("resources.json must contain modifiedOn and shards");
+  }
+
+  const shards = parsed.shards.map(shard => {
+    if (!isRecord(shard) || typeof shard.file !== "string" || typeof shard.scope !== "string" || typeof shard.refPrefix !== "string") {
+      throw new Error("resources.json contains an invalid shard entry");
+    }
+    if (shard.scope !== "book" && shard.scope !== "chapter" && shard.scope !== "verse") {
+      throw new Error(`resources.json contains an invalid shard scope: ${shard.scope}`);
+    }
+    return {
+      file: shard.file,
+      scope: shard.scope as "book" | "chapter" | "verse",
+      refPrefix: shard.refPrefix,
+    };
+  });
+
+  return {
+    modifiedOn: parsed.modifiedOn,
+    shards,
+    ...(typeof parsed.documentManifestAddress === "string"
+      ? { documentManifestAddress: parsed.documentManifestAddress }
+      : {}),
+    ...(typeof parsed.referencesAddress === "string" ? { referencesAddress: parsed.referencesAddress } : {}),
+  };
+}
+
+function resolveResourceFile(resourcesPath: string, address: string): string {
+  if (isRemoteAddress(address)) {
+    throw new Error(`Patch cannot read remote document manifest address: ${address}`);
+  }
+  return isAbsolute(address) ? address : resolve(dirname(resourcesPath), address);
+}
+
+function resolveResourceDirectory(resourcesPath: string, address: string): string {
+  if (isRemoteAddress(address)) {
+    throw new Error(`Patch cannot read remote references address: ${address}`);
+  }
+  return isAbsolute(address) ? address : resolve(dirname(resourcesPath), address);
+}
+
+function isRemoteAddress(address: string): boolean {
+  return /^[a-z][a-z\d+.-]*:\/\//i.test(address);
+}
+
+function parseDocuments(content: string): ExportDocumentsFile {
+  const parsed: unknown = JSON.parse(content);
+  if (!isRecord(parsed) || !Array.isArray(parsed.documents)) {
+    throw new Error("documents.json must contain a documents array");
+  }
+
+  const documents = parsed.documents.map(document => {
+    if (!isRecord(document) || typeof document.documentId !== "string") {
+      throw new Error("documents.json contains an invalid document entry");
+    }
+    return { documentId: document.documentId };
+  });
+
+  return { documents };
+}
+
+async function readShard(path: string): Promise<VerseEntry[]> {
+  const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+  if (!Array.isArray(parsed) || !parsed.every(isVerseEntry)) {
+    throw new Error(`Shard ${path} must contain an array of verse entries`);
+  }
+  return parsed;
+}
+
+function buildPatchTargets(newShards: string[], resources: ExportResources["shards"]): Map<string, PatchTarget> {
+  const incomingByReference = new Map<string, VerseEntry>();
+
+  for (const shardJson of newShards) {
+    const parsed: unknown = JSON.parse(shardJson);
+    if (!Array.isArray(parsed) || !parsed.every(isVerseEntry)) {
+      throw new Error("newShards must contain JSON arrays of verse entries");
+    }
+
+    for (const entry of parsed) {
+      const key = `${entry.ref}|${entry.raw}`;
+      const current = incomingByReference.get(key);
+      if (current) {
+        current.occurrences.push(...entry.occurrences);
+      } else {
+        incomingByReference.set(key, {
+          ref: entry.ref,
+          raw: entry.raw,
+          occurrences: [...entry.occurrences],
+        });
+      }
+    }
+  }
+
+  const targets = new Map<string, PatchTarget>();
+  for (const entry of incomingByReference.values()) {
+    const matchingShard = resources
+      .filter(shard => entry.ref === shard.refPrefix || entry.ref.startsWith(`${shard.refPrefix}.`))
+      .sort((left, right) => right.refPrefix.length - left.refPrefix.length)[0];
+    const book = entry.ref.split(".")[0] ?? "UNK";
+    const file = matchingShard?.file ?? `${book}.json`;
+    const target = targets.get(file) ?? {
+      file,
+      scope: matchingShard?.scope ?? "book",
+      refPrefix: matchingShard?.refPrefix ?? book,
+      entries: new Map<string, VerseEntry>(),
+    };
+    target.entries.set(`${entry.ref}|${entry.raw}`, entry);
+    targets.set(file, target);
+  }
+
+  return targets;
+}
+
+function replaceDocumentOccurrences(
+  existingEntries: VerseEntry[],
+  incomingEntries: Map<string, VerseEntry> | undefined,
+  documentIds: Set<string>,
+): VerseEntry[] {
+  const result = new Map<string, VerseEntry>();
+
+  for (const entry of existingEntries) {
+    const key = `${entry.ref}|${entry.raw}`;
+    const occurrences = entry.occurrences.filter(occurrence => !documentIds.has(occurrence.documentId));
+    const incoming = incomingEntries?.get(key);
+    if (incoming) {
+      occurrences.push(...incoming.occurrences);
+    }
+    result.set(key, { ref: entry.ref, raw: entry.raw, occurrences: deduplicateOccurrences(occurrences) });
+  }
+
+  for (const incoming of incomingEntries?.values() ?? []) {
+    const key = `${incoming.ref}|${incoming.raw}`;
+    if (!result.has(key)) {
+      result.set(key, { ...incoming, occurrences: deduplicateOccurrences(incoming.occurrences) });
+    }
+  }
+
+  return [...result.values()];
+}
+
+function deduplicateOccurrences(occurrences: Occurrence[]): Occurrence[] {
+  const seen = new Set<string>();
+  return occurrences.filter(occurrence => {
+    const key = `${occurrence.documentId}|${occurrence.page}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+function isVerseEntry(value: unknown): value is VerseEntry {
+  if (!isRecord(value) || typeof value.ref !== "string" || typeof value.raw !== "string" || !Array.isArray(value.occurrences)) {
+    return false;
+  }
+  return value.occurrences.every(occurrence =>
+    isRecord(occurrence) && typeof occurrence.documentId === "string" && typeof occurrence.page === "number",
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null;
 }
 
 function foldHits(hits: ShardVerseHit[]): VerseEntry[] {

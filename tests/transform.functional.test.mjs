@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import {
+  Patch,
   exportAdaptiveShards,
   extractPageReferences,
   parseScriptureHits,
@@ -189,6 +190,97 @@ test("exportAdaptiveShards escalates to verse-level shards when thresholds are e
     assert.equal(docs[0].title, "Doc 1");
     assert.deepEqual(docs[0].tags, ["Series"]);
     assert.equal(docs[0].hash, "deadbeef");
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("Patch replaces target-shard occurrences and creates missing book shards", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-"));
+
+  try {
+    await exportAdaptiveShards(
+      [
+        { book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: "doc-1", pageNumber: 1 },
+        { book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: "doc-2", pageNumber: 2 },
+        { book: "EPH", chapter: 5, verse: 3, rawRef: "Ephesians 5:3", documentId: "doc-1", pageNumber: 3 },
+      ],
+      [
+        { documentId: "doc-1", title: "Doc 1", tags: [] },
+        { documentId: "doc-2", title: "Doc 2", tags: [] },
+      ],
+      {
+        outputDir,
+        sourceMetadata: { name: "Test" },
+        bookThresholdBytes: 10000,
+        chapterThresholdBytes: 10000,
+      },
+    );
+
+    const resourcesPath = join(outputDir, "resources.json");
+    const replacement = extractPageReferences({
+      text: "Romans 10:8 and Genesis 1:1",
+      documentId: "doc-1",
+      pageNumber: 9,
+    });
+    const firstPatch = await Patch(resourcesPath, [replacement.json]);
+    const romShard = JSON.parse(await readFile(join(outputDir, "references", "ROM.json"), "utf8"));
+    const romEntry = romShard.find((entry) => entry.ref === "ROM.10.8");
+
+    assert.deepEqual(romEntry.occurrences, [
+      { documentId: "doc-2", page: 2 },
+      { documentId: "doc-1", page: 9 },
+    ]);
+    const ephShard = JSON.parse(await readFile(join(outputDir, "references", "EPH.json"), "utf8"));
+    assert.deepEqual(ephShard, [
+      { ref: "EPH.5.3", raw: "Ephesians 5:3", occurrences: [{ documentId: "doc-1", page: 3 }] },
+    ]);
+    assert.deepEqual(firstPatch.shards.find((shard) => shard.refPrefix === "GEN"), {
+      file: "GEN.json",
+      scope: "book",
+      refPrefix: "GEN",
+    });
+    assert.deepEqual(JSON.parse(await readFile(join(outputDir, "references", "GEN.json"), "utf8")), [
+      { ref: "GEN.1.1", raw: "Genesis 1:1", occurrences: [{ documentId: "doc-1", page: 9 }] },
+    ]);
+
+    await Patch(resourcesPath, [replacement.json]);
+    assert.deepEqual(JSON.parse(await readFile(join(outputDir, "references", "GEN.json"), "utf8")), [
+      { ref: "GEN.1.1", raw: "Genesis 1:1", occurrences: [{ documentId: "doc-1", page: 9 }] },
+    ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("Patch validates document IDs before mutating output", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-validation-"));
+
+  try {
+    await exportAdaptiveShards(
+      [{ book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: "doc-1", pageNumber: 1 }],
+      [{ documentId: "doc-1", title: "Doc 1", tags: [] }],
+      {
+        outputDir,
+        sourceMetadata: { name: "Test" },
+        bookThresholdBytes: 10000,
+        chapterThresholdBytes: 10000,
+      },
+    );
+
+    const resourcesPath = join(outputDir, "resources.json");
+    const beforeResources = await readFile(resourcesPath, "utf8");
+    const beforeShard = await readFile(join(outputDir, "references", "ROM.json"), "utf8");
+
+    await assert.rejects(
+      Patch(resourcesPath, [JSON.stringify([
+        { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "missing", page: 4 }] },
+      ])]),
+      /document IDs not contained in the affiliated documents\.json: missing/,
+    );
+
+    assert.equal(await readFile(resourcesPath, "utf8"), beforeResources);
+    assert.equal(await readFile(join(outputDir, "references", "ROM.json"), "utf8"), beforeShard);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }
