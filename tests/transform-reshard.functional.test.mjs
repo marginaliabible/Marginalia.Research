@@ -7,7 +7,11 @@ import { tmpdir } from "node:os";
 import {
   exportAdaptiveShards,
 } from "../packages/Marginalia.Research.Transform/dist/index.js";
-import { Reshard, ReshardFromTemplate } from "../packages/Marginalia.Research.Transform.Reshard/dist/index.js";
+import {
+  PatchFromTemplate,
+  Reshard,
+  ReshardFromTemplate,
+} from "../packages/Marginalia.Research.Transform.Reshard/dist/index.js";
 
 async function exists(path) {
   try {
@@ -175,6 +179,73 @@ test("ReshardFromTemplate reads one file per document when page is absent", asyn
     assert.deepEqual(JSON.parse(await readFile(join(outputDir, "references", "EPH.json"), "utf8")), [
       { ref: "EPH.5.3", raw: "Ephesians 5:3", occurrences: [{ documentId: "doc-one", page: 7 }] },
     ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("PatchFromTemplate patches only selected documents", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-template-"));
+
+  try {
+    await exportAdaptiveShards(
+      [
+        { book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: "doc-one", pageNumber: 1 },
+        { book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: "doc-two", pageNumber: 1 },
+      ],
+      [
+        { documentId: "doc-one", title: "Doc One", tags: [], hash: "abc" },
+        { documentId: "doc-two", title: "Doc Two", tags: [], hash: "def" },
+      ],
+      {
+        outputDir,
+        sourceMetadata: { name: "Test" },
+        bookThresholdBytes: 10000,
+        chapterThresholdBytes: 10000,
+      },
+    );
+
+    await mkdir(join(outputDir, "updates"), { recursive: true });
+    await writeFile(join(outputDir, "updates", "doc-one.json"), JSON.stringify([
+      { ref: "ROM.10.9", raw: "Romans 10:9", occurrences: [{ documentId: "doc-one", page: 4 }] },
+      { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "doc-two", page: 99 }] },
+    ]), "utf8");
+
+    await PatchFromTemplate({
+      resourcesPath: join(outputDir, "resources.json"),
+      verseEntryPathTemplate: "updates/{documentId}.json",
+      documentIds: ["doc-one"],
+    });
+
+    const romShard = JSON.parse(await readFile(join(outputDir, "references", "ROM.json"), "utf8"));
+    assert.deepEqual(romShard.find((entry) => entry.ref === "ROM.10.8").occurrences, [
+      { documentId: "doc-two", page: 1 },
+    ]);
+    assert.deepEqual(romShard.find((entry) => entry.ref === "ROM.10.9").occurrences, [
+      { documentId: "doc-one", page: 4 },
+    ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("PatchFromTemplate rejects requested document IDs absent from the manifest", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-template-validation-"));
+
+  try {
+    await writeFile(join(outputDir, "documents.json"), JSON.stringify({
+      documents: [{ documentId: "doc-one", title: "Doc One", tags: [] }],
+    }), "utf8");
+    await writeFile(join(outputDir, "resources.json"), JSON.stringify({ modifiedOn: "old", shards: [] }), "utf8");
+
+    await assert.rejects(
+      PatchFromTemplate({
+        resourcesPath: join(outputDir, "resources.json"),
+        verseEntryPathTemplate: "updates/{documentId}.json",
+        documentIds: ["missing"],
+      }),
+      /PatchFromTemplate contains document IDs not contained in the affiliated documents\.json: missing/,
+    );
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

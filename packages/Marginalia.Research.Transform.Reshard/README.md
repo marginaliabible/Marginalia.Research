@@ -34,4 +34,18 @@ await ReshardFromTemplate({
 
 The template supports `{documentId}`, `{hash}`, `{documentId[start..end]}`, `{hash[start..end]}`, and `{page}`. Ranges are start-inclusive and end-exclusive. When `{page}` is present, each affiliated document is read from page 1 until its first missing file. When `{page}` is absent, exactly one file is read for each document. Only `resources.shards` and `modifiedOn` are changed; other resource properties remain caller-owned.
 
+Use `PatchFromTemplate` when the template files contain updates for existing documents:
+
+```ts
+import { PatchFromTemplate } from "@marginalia/research-transform-reshard";
+
+await PatchFromTemplate({
+  resourcesPath: "/path/to/resources.json",
+  verseEntryPathTemplate: "documents/{documentId}/page{page}.verses.json",
+  documentIds: ["document-123"],
+});
+```
+
+`documentIds` is optional. When supplied, only matching manifest documents are processed; unknown IDs fail before `Patch` changes any files. Discovered occurrences outside the selected documents are ignored.
+
 Node 22 or newer is required.

@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
+  Patch,
   exportAdaptiveShards,
   openResearchDatabase,
   SqliteResearchRepository,
@@ -18,6 +19,12 @@ export interface ReshardOptions {
 export interface ReshardFromTemplateOptions extends ReshardOptions {
   resourcesPath: string;
   verseEntryPathTemplate: string;
+}
+
+export interface PatchFromTemplateOptions {
+  resourcesPath: string;
+  verseEntryPathTemplate: string;
+  documentIds?: string[];
 }
 
 export async function Reshard(resourcesPath: string, options: ReshardOptions): Promise<ExportResources> {
@@ -60,6 +67,36 @@ export async function ReshardFromTemplate(options: ReshardFromTemplateOptions): 
     loadTemplateEntries(options.verseEntryPathTemplate, options.resourcesPath, documentsFile.documents),
     options,
   );
+}
+
+export async function PatchFromTemplate(options: PatchFromTemplateOptions): Promise<ExportResources> {
+  const resourcesText = await readFile(options.resourcesPath, "utf8");
+  const resources = parseResources(resourcesText);
+  const documentsPath = resolveAddress(
+    options.resourcesPath,
+    resources.documentManifestAddress ?? "documents.json",
+    false,
+  );
+  const documents = parseDocuments(await readFile(documentsPath, "utf8"));
+  const requestedIds = options.documentIds === undefined ? undefined : new Set(options.documentIds);
+  const knownIds = new Set(documents.documents.map(document => document.documentId));
+  const unknownRequestedIds = [...(requestedIds ?? [])].filter(documentId => !knownIds.has(documentId));
+  if (unknownRequestedIds.length > 0) {
+    throw new Error(`PatchFromTemplate contains document IDs not contained in the affiliated documents.json: ${unknownRequestedIds.join(", ")}`);
+  }
+
+  const selectedDocuments = documents.documents.filter(document => requestedIds === undefined || requestedIds.has(document.documentId));
+  const newShards: string[] = [];
+  for await (const entries of loadTemplateShardEntries(
+    options.verseEntryPathTemplate,
+    options.resourcesPath,
+    selectedDocuments,
+    requestedIds,
+  )) {
+    newShards.push(JSON.stringify(entries));
+  }
+
+  return Patch(options.resourcesPath, newShards);
 }
 
 async function runReshard(
@@ -256,6 +293,46 @@ async function* loadTemplateEntries(
       yield* entries;
     }
   }
+}
+
+async function* loadTemplateShardEntries(
+  template: string,
+  resourcesPath: string,
+  documents: ReshardDocument[],
+  selectedDocumentIds: Set<string> | undefined,
+): AsyncGenerator<VerseEntry[]> {
+  const hasPage = template.includes("{page}");
+
+  for (const document of documents) {
+    const pages = hasPage ? pageSequence() : singlePageSequence();
+    for await (const page of pages) {
+      const path = resolveTemplatePath(template, resourcesPath, document, page);
+      const entries = await readOptionalShard(path);
+      if (!entries) {
+        if (hasPage) {
+          break;
+        }
+        continue;
+      }
+
+      yield entries.map(entry => ({
+        ...entry,
+        occurrences: entry.occurrences.filter(occurrence =>
+          selectedDocumentIds === undefined || selectedDocumentIds.has(occurrence.documentId),
+        ),
+      })).filter(entry => entry.occurrences.length > 0);
+    }
+  }
+}
+
+async function* pageSequence(): AsyncGenerator<number> {
+  for (let page = 1; ; page += 1) {
+    yield page;
+  }
+}
+
+async function* singlePageSequence(): AsyncGenerator<number | undefined> {
+  yield undefined;
 }
 
 async function readOptionalShard(path: string): Promise<VerseEntry[] | undefined> {
