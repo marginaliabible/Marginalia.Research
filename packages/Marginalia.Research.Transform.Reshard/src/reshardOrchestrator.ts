@@ -15,6 +15,11 @@ export interface ReshardOptions {
   prettyPrint?: boolean;
 }
 
+export interface ReshardFromTemplateOptions extends ReshardOptions {
+  resourcesPath: string;
+  verseEntryPathTemplate: string;
+}
+
 export async function Reshard(resourcesPath: string, options: ReshardOptions): Promise<ExportResources> {
   const resourcesText = await readFile(resourcesPath, "utf8");
   const resources = parseResources(resourcesText);
@@ -23,6 +28,50 @@ export async function Reshard(resourcesPath: string, options: ReshardOptions): P
   const referencesDir = resolveAddress(resourcesPath, resources.referencesAddress ?? "references/", true);
   const documentsText = await readFile(documentsPath, "utf8");
   const documentsFile = parseDocuments(documentsText);
+  return runReshard(resourcesPath, resourcesText, resources, documentsFile, referencesDir, async function* () {
+    for (const shard of resources.shards) {
+      const entries = await readShard(resolveShardPath(referencesDir, shard.file));
+      yield* entries;
+    }
+  }(), options);
+}
+
+export async function ReshardFromTemplate(options: ReshardFromTemplateOptions): Promise<ExportResources> {
+  const resourcesText = await readFile(options.resourcesPath, "utf8");
+  const resources = parseResources(resourcesText);
+  const documentsPath = resolveAddress(
+    options.resourcesPath,
+    resources.documentManifestAddress ?? "documents.json",
+    false,
+  );
+  const referencesDir = resolveAddress(
+    options.resourcesPath,
+    resources.referencesAddress ?? "references/",
+    true,
+  );
+  const documentsFile = parseDocuments(await readFile(documentsPath, "utf8"));
+
+  return runReshard(
+    options.resourcesPath,
+    resourcesText,
+    resources,
+    documentsFile,
+    referencesDir,
+    loadTemplateEntries(options.verseEntryPathTemplate, options.resourcesPath, documentsFile.documents),
+    options,
+  );
+}
+
+async function runReshard(
+  resourcesPath: string,
+  resourcesText: string,
+  resources: ParsedResources,
+  documentsFile: { documents: ReshardDocument[] },
+  referencesDir: string,
+  entries: AsyncIterable<VerseEntry>,
+  options: ReshardOptions,
+): Promise<ExportResources> {
+  const outputDir = dirname(resourcesPath);
   const stagingDir = join(outputDir, `.reshard-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const databasePath = join(stagingDir, "research.db");
   const stagedOutputDir = join(stagingDir, "output");
@@ -34,42 +83,38 @@ export async function Reshard(resourcesPath: string, options: ReshardOptions): P
     const pageIds = new Map<string, number>();
     const knownDocuments = new Map(documentsFile.documents.map(document => [document.documentId, document]));
 
-    for (const shard of resources.shards) {
-      const shardPath = resolveShardPath(referencesDir, shard.file);
-      const entries = await readShard(shardPath);
-      for (const entry of entries) {
-        const reference = parseReference(entry.ref);
-        for (const occurrence of entry.occurrences) {
-          const document = knownDocuments.get(occurrence.documentId);
-          if (!document) {
-            throw new Error(`Shard ${shard.file} contains unknown document ID: ${occurrence.documentId}`);
-          }
-
-          const pageKey = `${occurrence.documentId}\u0000${occurrence.page}`;
-          let pageId = pageIds.get(pageKey);
-          if (pageId === undefined) {
-            pageId = repository.upsertPage(
-              { documentId: occurrence.documentId, pageNumber: occurrence.page, text: "" },
-              {
-                id: document.documentId,
-                sourceType,
-                title: document.title,
-                tags: document.tags,
-                hash: document.hash,
-              },
-            );
-            pageIds.set(pageKey, pageId);
-          }
-
-          repository.appendVerseHit(pageId, {
-            book: reference.book,
-            chapter: reference.chapter,
-            verse: reference.verse,
-            rawRef: entry.raw,
-            documentId: occurrence.documentId,
-            pageNumber: occurrence.page,
-          });
+    for await (const entry of entries) {
+      const reference = parseReference(entry.ref);
+      for (const occurrence of entry.occurrences) {
+        const document = knownDocuments.get(occurrence.documentId);
+        if (!document) {
+          throw new Error(`Shard entry contains unknown document ID: ${occurrence.documentId}`);
         }
+
+        const pageKey = `${occurrence.documentId}\u0000${occurrence.page}`;
+        let pageId = pageIds.get(pageKey);
+        if (pageId === undefined) {
+          pageId = repository.upsertPage(
+            { documentId: occurrence.documentId, pageNumber: occurrence.page, text: "" },
+            {
+              id: document.documentId,
+              sourceType,
+              title: document.title,
+              tags: document.tags,
+              hash: document.hash,
+            },
+          );
+          pageIds.set(pageKey, pageId);
+        }
+
+        repository.appendVerseHit(pageId, {
+          book: reference.book,
+          chapter: reference.chapter,
+          verse: reference.verse,
+          rawRef: entry.raw,
+          documentId: occurrence.documentId,
+          pageNumber: occurrence.page,
+        });
       }
     }
 
@@ -183,6 +228,77 @@ async function readShard(path: string): Promise<VerseEntry[]> {
     throw new Error(`Shard ${path} must contain an array of verse entries`);
   }
   return parsed;
+}
+
+async function* loadTemplateEntries(
+  template: string,
+  resourcesPath: string,
+  documents: ReshardDocument[],
+): AsyncGenerator<VerseEntry> {
+  const hasPage = template.includes("{page}");
+
+  for (const document of documents) {
+    if (!hasPage) {
+      const path = resolveTemplatePath(template, resourcesPath, document, undefined);
+      const entries = await readOptionalShard(path);
+      if (entries) {
+        yield* entries;
+      }
+      continue;
+    }
+
+    for (let page = 1; ; page += 1) {
+      const path = resolveTemplatePath(template, resourcesPath, document, page);
+      const entries = await readOptionalShard(path);
+      if (!entries) {
+        break;
+      }
+      yield* entries;
+    }
+  }
+}
+
+async function readOptionalShard(path: string): Promise<VerseEntry[] | undefined> {
+  try {
+    return await readShard(path);
+  } catch (error) {
+    if (isMissingFile(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+function resolveTemplatePath(
+  template: string,
+  resourcesPath: string,
+  document: ReshardDocument,
+  page: number | undefined,
+): string {
+  const path = template.replace(/\{(documentId|hash)(?:\[(\d+)\.\.(\d+)\])?\}|\{page\}/g, (
+    _match,
+    field: "documentId" | "hash" | undefined,
+    start: string | undefined,
+    end: string | undefined,
+  ) => {
+    if (field) {
+      const value = field === "documentId" ? document.documentId : document.hash;
+      if (value === undefined) {
+        throw new Error(`Document ${document.documentId} is missing ${field} required by the path template`);
+      }
+      return start === undefined ? value : value.slice(Number(start), Number(end));
+    }
+    if (page === undefined) {
+      throw new Error("The path template contains {page}, but no page was provided");
+    }
+    return String(page);
+  });
+
+  return isAbsolute(path) ? path : resolve(dirname(resourcesPath), path);
+}
+
+function isMissingFile(error: unknown): boolean {
+  return isRecord(error) && error.code === "ENOENT";
 }
 
 function parseReference(value: string): { book: string; chapter: number; verse: number } {

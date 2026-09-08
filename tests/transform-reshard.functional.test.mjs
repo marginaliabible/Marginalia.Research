@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import {
   exportAdaptiveShards,
 } from "../packages/Marginalia.Research.Transform/dist/index.js";
-import { Reshard } from "../packages/Marginalia.Research.Transform.Reshard/dist/index.js";
+import { Reshard, ReshardFromTemplate } from "../packages/Marginalia.Research.Transform.Reshard/dist/index.js";
 
 async function exists(path) {
   try {
@@ -94,6 +94,87 @@ test("Reshard leaves live output unchanged when a shard is malformed", async () 
     assert.equal(await readFile(resourcesPath, "utf8"), beforeResources);
     assert.equal(await readFile(shardPath, "utf8"), "not-json");
     assert.notEqual(await readFile(shardPath, "utf8"), beforeShard);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("ReshardFromTemplate discovers paged files for manifest documents and supports ranges", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-reshard-template-"));
+
+  try {
+    const documents = {
+      documents: [
+        { documentId: "doc-one", title: "Doc One", tags: ["A"], hash: "abcdef" },
+        { documentId: "doc-two", title: "Doc Two", tags: ["B"], hash: "123456" },
+      ],
+    };
+    await writeFile(join(outputDir, "documents.json"), JSON.stringify(documents), "utf8");
+    await mkdir(join(outputDir, "pages", "doc", "abc"), { recursive: true });
+    await mkdir(join(outputDir, "pages", "doc", "123"), { recursive: true });
+    await writeFile(join(outputDir, "pages", "doc", "abc", "page1.verses.json"), JSON.stringify([
+      { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "doc-one", page: 1 }] },
+    ]), "utf8");
+    await writeFile(join(outputDir, "pages", "doc", "abc", "page2.verses.json"), JSON.stringify([
+      { ref: "ROM.10.9", raw: "Romans 10:9", occurrences: [{ documentId: "doc-one", page: 2 }] },
+    ]), "utf8");
+    await writeFile(join(outputDir, "pages", "doc", "123", "page1.verses.json"), JSON.stringify([
+      { ref: "GEN.1.1", raw: "Genesis 1:1", occurrences: [{ documentId: "doc-two", page: 1 }] },
+    ]), "utf8");
+    await mkdir(join(outputDir, "references"), { recursive: true });
+    await writeFile(join(outputDir, "references", "OLD.json"), "[]", "utf8");
+    const resourcesPath = join(outputDir, "resources.json");
+    await writeFile(resourcesPath, JSON.stringify({
+      modifiedOn: "old",
+      name: "Caller-owned",
+      custom: { keep: true },
+      shards: [{ file: "OLD.json", scope: "book", refPrefix: "OLD" }],
+    }), "utf8");
+
+    const result = await ReshardFromTemplate({
+      resourcesPath,
+      verseEntryPathTemplate: "pages/{documentId[0..3]}/{hash[0..3]}/page{page}.verses.json",
+      bookThresholdBytes: 1,
+      chapterThresholdBytes: 1,
+    });
+
+    assert.deepEqual(result.shards.map((shard) => shard.file).sort(), [
+      "GEN.1.1.json",
+      "ROM.10.8.json",
+      "ROM.10.9.json",
+    ]);
+    assert.equal(await exists(join(outputDir, "references", "OLD.json")), false);
+    assert.deepEqual(JSON.parse(await readFile(resourcesPath, "utf8")).custom, { keep: true });
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("ReshardFromTemplate reads one file per document when page is absent", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-reshard-template-single-"));
+
+  try {
+    await writeFile(join(outputDir, "documents.json"), JSON.stringify({
+      documents: [{ documentId: "doc-one", title: "Doc One", tags: [], hash: "abcdef" }],
+    }), "utf8");
+    await mkdir(join(outputDir, "single", "do", "cd"), { recursive: true });
+    await writeFile(join(outputDir, "single", "do", "cd", "entries.json"), JSON.stringify([
+      { ref: "EPH.5.3", raw: "Ephesians 5:3", occurrences: [{ documentId: "doc-one", page: 7 }] },
+    ]), "utf8");
+    const resourcesPath = join(outputDir, "resources.json");
+    await writeFile(resourcesPath, JSON.stringify({ modifiedOn: "old", shards: [] }), "utf8");
+
+    const result = await ReshardFromTemplate({
+      resourcesPath,
+      verseEntryPathTemplate: "single/{documentId[0..2]}/{hash[2..4]}/entries.json",
+      bookThresholdBytes: 10000,
+      chapterThresholdBytes: 10000,
+    });
+
+    assert.deepEqual(result.shards.map((shard) => shard.file), ["EPH.json"]);
+    assert.deepEqual(JSON.parse(await readFile(join(outputDir, "references", "EPH.json"), "utf8")), [
+      { ref: "EPH.5.3", raw: "Ephesians 5:3", occurrences: [{ documentId: "doc-one", page: 7 }] },
+    ]);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }
