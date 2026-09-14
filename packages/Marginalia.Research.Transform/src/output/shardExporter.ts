@@ -116,7 +116,7 @@ export interface ExportResources {
 }
 
 interface ExportDocumentsFile {
-  documents: Array<Pick<ExportDocument, "documentId">>;
+  documents: Array<Pick<ExportDocument, "documentId"> & { hash?: string }>;
 }
 
 interface PatchTarget {
@@ -206,6 +206,9 @@ export async function exportAdaptiveShards(
 
 /**
  * Replace occurrences for the documents represented by newShards without loading every shard at once.
+ * Each manifest document is matched against verse-entry occurrences by either its `documentId` or its
+ * `hash` (when present) — so the manifest's `documentId` is free to be any caller-chosen identifier
+ * (e.g. a cloud file id) even when occurrences are tagged with the document's content hash instead.
  */
 export async function Patch(resourcesPath: string, newShards: string[]): Promise<ExportResources> {
   const resources = parseResources(await readFile(resourcesPath, "utf8"));
@@ -223,7 +226,15 @@ export async function Patch(resourcesPath: string, newShards: string[]): Promise
   }
 
   const documents = parseDocuments(await readFile(documentsManifestPath, "utf8"));
-  const knownDocumentIds = new Set(documents.documents.map(document => document.documentId));
+  // Register each document under both its documentId and hash (when known) so an occurrence can be
+  // tagged with either — MarkupServer tags occurrences by hash; other callers may tag by documentId.
+  const knownDocumentIds = new Set<string>();
+  for (const document of documents.documents) {
+    knownDocumentIds.add(document.documentId);
+    if (document.hash) {
+      knownDocumentIds.add(document.hash);
+    }
+  }
   const unknownDocumentIds = [...documentIds].filter(documentId => !knownDocumentIds.has(documentId));
   if (unknownDocumentIds.length > 0) {
     throw new Error(`Patch contains document IDs not contained in the affiliated documents.json: ${unknownDocumentIds.join(", ")}`);
@@ -254,6 +265,17 @@ export async function Patch(resourcesPath: string, newShards: string[]): Promise
   resources.modifiedOn = new Date().toISOString();
   await writeFile(resourcesPath, serializeJson(resources), "utf8");
   return resources;
+}
+
+/**
+ * Determines exactly which shard files a `Patch(resourcesPath, newShards)` call will read/write,
+ * without reading any shard content. Lets callers backed by remote storage fetch only those specific
+ * files (new or existing) instead of every shard resources.json currently lists.
+ */
+export async function resolvePatchShardFiles(resourcesPath: string, newShards: string[]): Promise<string[]> {
+  const resources = parseResources(await readFile(resourcesPath, "utf8"));
+  const incoming = buildPatchTargets(newShards, resources.shards);
+  return [...incoming.keys()];
 }
 
 export function formatVerseHitsAsShardEntries(hits: ShardVerseHit[]): VerseEntry[] {
@@ -332,7 +354,10 @@ function parseDocuments(content: string): ExportDocumentsFile {
     if (!isRecord(document) || typeof document.documentId !== "string") {
       throw new Error("documents.json contains an invalid document entry");
     }
-    return { documentId: document.documentId };
+    return {
+      documentId: document.documentId,
+      ...(typeof document.hash === "string" ? { hash: document.hash } : {}),
+    };
   });
 
   return { documents };

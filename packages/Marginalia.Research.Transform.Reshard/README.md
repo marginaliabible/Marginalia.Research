@@ -46,6 +46,8 @@ await PatchFromTemplate({
 });
 ```
 
-`documentIds` is optional. When supplied, only matching manifest documents are processed; unknown IDs fail before `Patch` changes any files. Discovered occurrences outside the selected documents are ignored.
+`documentIds` is optional and matches against either a manifest document's `documentId` or its `hash` (whichever matches, so a manifest document's `documentId` can be any caller-chosen identifier). When supplied, only matching manifest documents are processed; unknown IDs fail before `Patch` changes any files. Discovered occurrences outside the selected documents are ignored.
+
+`PatchFromTemplate` is a thin wrapper over two steps you can call separately when you don't have local access to the full shard set: `buildNewShardsFromTemplate(options)` reads the template files and returns the raw shard JSON strings (`newShards`), and `resolvePatchShardFiles(resourcesPath, newShards)` (from `@marginalia/research-transform`) tells you exactly which shard files those imply — fetch only those from remote storage before running `Patch(resourcesPath, newShards)` yourself.
 
 Node 22 or newer is required.

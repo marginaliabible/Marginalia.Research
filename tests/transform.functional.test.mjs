@@ -9,6 +9,7 @@ import {
   exportAdaptiveShards,
   extractPageReferences,
   parseScriptureHits,
+  resolvePatchShardFiles,
 } from "../packages/Marginalia.Research.Transform/dist/index.js";
 
 test("parseScriptureHits expands verse ranges and preserves page attribution", () => {
@@ -281,6 +282,72 @@ test("Patch validates document IDs before mutating output", async () => {
 
     assert.equal(await readFile(resourcesPath, "utf8"), beforeResources);
     assert.equal(await readFile(join(outputDir, "references", "ROM.json"), "utf8"), beforeShard);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("Patch matches occurrences by hash when a document's documentId is a different, caller-chosen identifier", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-hash-identity-"));
+  const hash = "a".repeat(64);
+
+  try {
+    // The manifest's documentId is a cloud file id, unrelated to the hash used to tag occurrences --
+    // this is CloudControlService's own documents.json shape shared directly with Reshard/Patch.
+    await exportAdaptiveShards(
+      [{ book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: hash, pageNumber: 1 }],
+      [{ documentId: "cloud-file-123", title: "Doc 1", tags: [], hash }],
+      {
+        outputDir,
+        sourceMetadata: { name: "Test" },
+        bookThresholdBytes: 10000,
+        chapterThresholdBytes: 10000,
+      },
+    );
+
+    const resourcesPath = join(outputDir, "resources.json");
+    const replacement = extractPageReferences({ text: "Romans 10:8", documentId: hash, pageNumber: 4 });
+
+    await Patch(resourcesPath, [replacement.json]);
+
+    const romShard = JSON.parse(await readFile(join(outputDir, "references", "ROM.json"), "utf8"));
+    assert.deepEqual(romShard.find((entry) => entry.ref === "ROM.10.8").occurrences, [
+      { documentId: hash, page: 4 },
+    ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("resolvePatchShardFiles identifies only the shard files a patch would touch, without reading any of them", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-resolve-"));
+
+  try {
+    await exportAdaptiveShards(
+      [
+        { book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: "doc-1", pageNumber: 1 },
+        { book: "EPH", chapter: 5, verse: 3, rawRef: "Ephesians 5:3", documentId: "doc-1", pageNumber: 2 },
+      ],
+      [{ documentId: "doc-1", title: "Doc 1", tags: [] }],
+      {
+        outputDir,
+        sourceMetadata: { name: "Test" },
+        bookThresholdBytes: 10000,
+        chapterThresholdBytes: 10000,
+      },
+    );
+
+    const resourcesPath = join(outputDir, "resources.json");
+    const replacement = extractPageReferences({
+      text: "Romans 10:8 and Genesis 1:1",
+      documentId: "doc-1",
+      pageNumber: 9,
+    });
+
+    const touchedFiles = await resolvePatchShardFiles(resourcesPath, [replacement.json]);
+
+    // Only ROM (existing, touched) and GEN (new) are implicated -- EPH is left out entirely.
+    assert.deepEqual(touchedFiles.sort(), ["GEN.json", "ROM.json"]);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

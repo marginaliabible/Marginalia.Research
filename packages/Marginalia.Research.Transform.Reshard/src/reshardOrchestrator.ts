@@ -69,7 +69,7 @@ export async function ReshardFromTemplate(options: ReshardFromTemplateOptions): 
   );
 }
 
-export async function PatchFromTemplate(options: PatchFromTemplateOptions): Promise<ExportResources> {
+export async function buildNewShardsFromTemplate(options: PatchFromTemplateOptions): Promise<string[]> {
   const resourcesText = await readFile(options.resourcesPath, "utf8");
   const resources = parseResources(resourcesText);
   const documentsPath = resolveAddress(
@@ -79,13 +79,23 @@ export async function PatchFromTemplate(options: PatchFromTemplateOptions): Prom
   );
   const documents = parseDocuments(await readFile(documentsPath, "utf8"));
   const requestedIds = options.documentIds === undefined ? undefined : new Set(options.documentIds);
-  const knownIds = new Set(documents.documents.map(document => document.documentId));
+  // A document matches a requested id via either its documentId or its hash (when known) — MarkupServer
+  // requests by hash; other callers may request by documentId.
+  const knownIds = new Set<string>();
+  for (const document of documents.documents) {
+    knownIds.add(document.documentId);
+    if (document.hash) {
+      knownIds.add(document.hash);
+    }
+  }
   const unknownRequestedIds = [...(requestedIds ?? [])].filter(documentId => !knownIds.has(documentId));
   if (unknownRequestedIds.length > 0) {
     throw new Error(`PatchFromTemplate contains document IDs not contained in the affiliated documents.json: ${unknownRequestedIds.join(", ")}`);
   }
 
-  const selectedDocuments = documents.documents.filter(document => requestedIds === undefined || requestedIds.has(document.documentId));
+  const selectedDocuments = documents.documents.filter(document =>
+    requestedIds === undefined || requestedIds.has(document.documentId) || (document.hash !== undefined && requestedIds.has(document.hash))
+  );
   const newShards: string[] = [];
   for await (const entries of loadTemplateShardEntries(
     options.verseEntryPathTemplate,
@@ -96,6 +106,11 @@ export async function PatchFromTemplate(options: PatchFromTemplateOptions): Prom
     newShards.push(JSON.stringify(entries));
   }
 
+  return newShards;
+}
+
+export async function PatchFromTemplate(options: PatchFromTemplateOptions): Promise<ExportResources> {
+  const newShards = await buildNewShardsFromTemplate(options);
   return Patch(options.resourcesPath, newShards);
 }
 
@@ -118,7 +133,15 @@ async function runReshard(
 
   try {
     const pageIds = new Map<string, number>();
-    const knownDocuments = new Map(documentsFile.documents.map(document => [document.documentId, document]));
+    // Registered under both documentId and hash (when known) so an occurrence tagged with either one
+    // resolves to the same document -- MarkupServer tags occurrences by hash; other callers may tag by documentId.
+    const knownDocuments = new Map<string, ReshardDocument>();
+    for (const document of documentsFile.documents) {
+      knownDocuments.set(document.documentId, document);
+      if (document.hash) {
+        knownDocuments.set(document.hash, document);
+      }
+    }
 
     for await (const entry of entries) {
       const reference = parseReference(entry.ref);

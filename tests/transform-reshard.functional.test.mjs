@@ -6,8 +6,10 @@ import { tmpdir } from "node:os";
 
 import {
   exportAdaptiveShards,
+  resolvePatchShardFiles,
 } from "../packages/Marginalia.Research.Transform/dist/index.js";
 import {
+  buildNewShardsFromTemplate,
   PatchFromTemplate,
   Reshard,
   ReshardFromTemplate,
@@ -224,6 +226,48 @@ test("PatchFromTemplate patches only selected documents", async () => {
     assert.deepEqual(romShard.find((entry) => entry.ref === "ROM.10.9").occurrences, [
       { documentId: "doc-one", page: 4 },
     ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("buildNewShardsFromTemplate + resolvePatchShardFiles identify the exact touched shard(s) before Patch runs", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-resolve-template-"));
+
+  try {
+    await exportAdaptiveShards(
+      [
+        { book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: "doc-one", pageNumber: 1 },
+        { book: "EPH", chapter: 5, verse: 3, rawRef: "Ephesians 5:3", documentId: "doc-two", pageNumber: 1 },
+      ],
+      [
+        { documentId: "doc-one", title: "Doc One", tags: [], hash: "abc" },
+        { documentId: "doc-two", title: "Doc Two", tags: [], hash: "def" },
+      ],
+      {
+        outputDir,
+        sourceMetadata: { name: "Test" },
+        bookThresholdBytes: 10000,
+        chapterThresholdBytes: 10000,
+      },
+    );
+
+    await mkdir(join(outputDir, "updates"), { recursive: true });
+    await writeFile(join(outputDir, "updates", "doc-one.json"), JSON.stringify([
+      { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "doc-one", page: 4 }] },
+    ]), "utf8");
+
+    const resourcesPath = join(outputDir, "resources.json");
+    const newShards = await buildNewShardsFromTemplate({
+      resourcesPath,
+      verseEntryPathTemplate: "updates/{documentId}.json",
+      documentIds: ["doc-one"],
+    });
+    const touchedFiles = await resolvePatchShardFiles(resourcesPath, newShards);
+
+    // Only ROM is implicated -- EPH (a different document's shard) is never named or read.
+    assert.deepEqual(touchedFiles, ["ROM.json"]);
+    assert.equal(await exists(join(outputDir, "references", "EPH.json")), true);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }
