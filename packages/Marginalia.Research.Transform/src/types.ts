@@ -4,12 +4,16 @@ export interface VerseRef {
   verse: number;
 }
 
+export type VerseMatchKind = "exact" | "ocr-tolerant";
+
 export interface VerseHit extends VerseRef {
   rawRef: string;
   documentId: string;
   pageNumber: number;
   pageId?: number;
   title?: string;
+  /** How the parser found this hit; not persisted to shards. */
+  matchKind?: VerseMatchKind;
 }
 
 export interface ParseCandidate {

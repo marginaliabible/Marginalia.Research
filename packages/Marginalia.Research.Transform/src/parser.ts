@@ -1,6 +1,8 @@
 import { dedupePageHits } from "./dedupe.js";
 import { getBookAliasPattern, normalizeBookName } from "./books.js";
-import type { ParseCandidate, ParsedPageResult, VerseHit, VerseRef } from "./types.js";
+import { findOcrTolerantMatches, type TextSpan } from "./ocrTolerant.js";
+import { expandVerseSpec } from "./verseSpec.js";
+import type { ParseCandidate, ParsedPageResult, VerseHit } from "./types.js";
 
 const BOOK_PATTERN = getBookAliasPattern();
 const REF_PATTERN = new RegExp(
@@ -10,8 +12,11 @@ const REF_PATTERN = new RegExp(
 
 export function parseScriptureHits(candidate: ParseCandidate): ParsedPageResult {
   const hits: VerseHit[] = [];
+  const exactSpans: TextSpan[] = [];
 
   for (const match of candidate.text.matchAll(REF_PATTERN)) {
+    exactSpans.push({ start: match.index, end: match.index + match[0].length });
+
     const rawBook = match[1] ?? "";
     const chapterRaw = match[2] ?? "";
     const verseSpec = match[3] ?? "";
@@ -36,6 +41,20 @@ export function parseScriptureHits(candidate: ParseCandidate): ParsedPageResult 
         documentId: candidate.documentId,
         pageNumber: candidate.pageNumber,
         title: candidate.title,
+        matchKind: "exact",
+      });
+    }
+  }
+
+  for (const match of findOcrTolerantMatches(candidate.text, exactSpans)) {
+    for (const ref of match.refs) {
+      hits.push({
+        ...ref,
+        rawRef: match.rawRef,
+        documentId: candidate.documentId,
+        pageNumber: candidate.pageNumber,
+        title: candidate.title,
+        matchKind: "ocr-tolerant",
       });
     }
   }
@@ -43,32 +62,4 @@ export function parseScriptureHits(candidate: ParseCandidate): ParsedPageResult 
   return {
     hits: dedupePageHits(hits),
   };
-}
-
-function expandVerseSpec(book: string, chapter: number, verseSpec: string): VerseRef[] {
-  const output: VerseRef[] = [];
-  const segments = verseSpec.split(",").map((part) => part.trim()).filter(Boolean);
-
-  for (const segment of segments) {
-    if (segment.includes("-")) {
-      const [startRaw, endRaw] = segment.split("-").map((part) => part.trim());
-      const start = Number.parseInt(startRaw, 10);
-      const end = Number.parseInt(endRaw, 10);
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start <= 0 || end < start) {
-        continue;
-      }
-      for (let verse = start; verse <= end; verse += 1) {
-        output.push({ book, chapter, verse });
-      }
-      continue;
-    }
-
-    const verse = Number.parseInt(segment, 10);
-    if (!Number.isInteger(verse) || verse <= 0) {
-      continue;
-    }
-    output.push({ book, chapter, verse });
-  }
-
-  return output;
 }
