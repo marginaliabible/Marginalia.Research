@@ -296,10 +296,16 @@ async function* loadTemplateEntries(
   documents: ReshardDocument[],
 ): AsyncGenerator<VerseEntry> {
   const hasPage = template.includes("{page}");
+  // Documents with identical content share a hash and therefore the same verse files.
+  const readPaths = new Set<string>();
 
   for (const document of documents) {
     if (!hasPage) {
       const path = resolveTemplatePath(template, resourcesPath, document, undefined);
+      if (readPaths.has(path)) {
+        continue;
+      }
+      readPaths.add(path);
       const entries = await readOptionalShard(path);
       if (entries) {
         yield* entries;
@@ -309,6 +315,10 @@ async function* loadTemplateEntries(
 
     for (let page = 1; ; page += 1) {
       const path = resolveTemplatePath(template, resourcesPath, document, page);
+      if (readPaths.has(path)) {
+        continue;
+      }
+      readPaths.add(path);
       const entries = await readOptionalShard(path);
       if (!entries) {
         break;
@@ -325,11 +335,17 @@ async function* loadTemplateShardEntries(
   selectedDocumentIds: Set<string> | undefined,
 ): AsyncGenerator<VerseEntry[]> {
   const hasPage = template.includes("{page}");
+  // Documents with identical content share a hash and therefore the same verse files.
+  const readPaths = new Set<string>();
 
   for (const document of documents) {
     const pages = hasPage ? pageSequence() : singlePageSequence();
     for await (const page of pages) {
       const path = resolveTemplatePath(template, resourcesPath, document, page);
+      if (readPaths.has(path)) {
+        continue;
+      }
+      readPaths.add(path);
       const entries = await readOptionalShard(path);
       if (!entries) {
         if (hasPage) {

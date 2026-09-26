@@ -273,6 +273,38 @@ test("buildNewShardsFromTemplate + resolvePatchShardFiles identify the exact tou
   }
 });
 
+test("PatchFromTemplate reads verse files shared by identical-content documents once", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-template-shared-hash-"));
+
+  try {
+    await writeFile(join(outputDir, "documents.json"), JSON.stringify({
+      documents: [
+        { documentId: "cloud-original", title: "Original", tags: [], hash: "abc" },
+        { documentId: "cloud-copy", title: "Copy", tags: [], hash: "abc" },
+      ],
+    }), "utf8");
+    await writeFile(join(outputDir, "resources.json"), JSON.stringify({ modifiedOn: "old", shards: [] }), "utf8");
+    await mkdir(join(outputDir, "references"), { recursive: true });
+    await mkdir(join(outputDir, "pages", "abc"), { recursive: true });
+    await writeFile(join(outputDir, "pages", "abc", "page1.verses.json"), JSON.stringify([
+      { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "abc", page: 1 }] },
+    ]), "utf8");
+
+    const result = await PatchFromTemplate({
+      resourcesPath: join(outputDir, "resources.json"),
+      verseEntryPathTemplate: "pages/{hash}/page{page}.verses.json",
+      documentIds: ["abc", "cloud-copy"],
+    });
+
+    assert.deepEqual(result.shards.map((shard) => shard.file), ["ROM.json"]);
+    assert.deepEqual(JSON.parse(await readFile(join(outputDir, "references", "ROM.json"), "utf8")), [
+      { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "abc", page: 1 }] },
+    ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
 test("PatchFromTemplate rejects requested document IDs absent from the manifest", async () => {
   const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-template-validation-"));
 
