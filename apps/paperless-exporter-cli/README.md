@@ -64,7 +64,7 @@ In current implementation, stage load behaves like extract for pipeline startup.
 Book shard split threshold in bytes (default 500000)
 
 8. --chapter-threshold
-Chapter shard split threshold in bytes (default 100000)
+Chapter shard split threshold in bytes (default 500000)
 
 9. --search-query
 Optional full-text search query forwarded to Paperless when fetching documents.

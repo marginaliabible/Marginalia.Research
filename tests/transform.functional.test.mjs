@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import {
   Patch,
+  PatchWithResult,
   exportAdaptiveShards,
   extractPageReferences,
   parseScriptureHits,
@@ -350,5 +351,239 @@ test("resolvePatchShardFiles identifies only the shard files a patch would touch
     assert.deepEqual(touchedFiles.sort(), ["GEN.json", "ROM.json"]);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+async function writePatchFixture(outputDir, shards, shardContents) {
+  await mkdir(join(outputDir, "references"), { recursive: true });
+  await writeFile(join(outputDir, "resources.json"), JSON.stringify({ modifiedOn: "old", shards }), "utf8");
+  await writeFile(join(outputDir, "documents.json"), JSON.stringify({
+    documents: [
+      { documentId: "doc-1", title: "Doc 1", tags: [] },
+      { documentId: "doc-2", title: "Doc 2", tags: [] },
+    ],
+  }), "utf8");
+  for (const [file, entries] of Object.entries(shardContents)) {
+    await writeFile(join(outputDir, "references", file), JSON.stringify(entries), "utf8");
+  }
+  return join(outputDir, "resources.json");
+}
+
+async function readReferences(outputDir, file) {
+  return JSON.parse(await readFile(join(outputDir, "references", file), "utf8"));
+}
+
+async function fileExists(path) {
+  try {
+    await readFile(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const romansBookFixture = {
+  shards: [{ file: "ROM.json", scope: "book", refPrefix: "ROM" }],
+  contents: {
+    "ROM.json": [
+      { ref: "ROM.1.1", raw: "Romans 1:1", occurrences: [{ documentId: "doc-1", page: 1 }] },
+      { ref: "ROM.2.1", raw: "Romans 2:1", occurrences: [{ documentId: "doc-1", page: 1 }] },
+    ],
+  },
+};
+
+const romansGrowth = JSON.stringify([
+  { ref: "ROM.1.1", raw: "Romans 1:1", occurrences: [{ documentId: "doc-2", page: 2 }] },
+  ...[1, 2, 3, 4, 5].map((verse) => ({
+    ref: `ROM.2.${verse}`,
+    raw: `Romans 2:${verse}`,
+    occurrences: [{ documentId: "doc-2", page: 2 }],
+  })),
+]);
+
+test("PatchWithResult splits an oversized book shard into chapters, cascading an oversized chapter to verses", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-split-book-"));
+
+  try {
+    const resourcesPath = await writePatchFixture(outputDir, romansBookFixture.shards, romansBookFixture.contents);
+
+    const result = await PatchWithResult(resourcesPath, [romansGrowth], {
+      bookThresholdBytes: 200,
+      chapterThresholdBytes: 200,
+    });
+
+    assert.deepEqual(result.resources.shards.map((shard) => [shard.file, shard.scope, shard.refPrefix]).sort(), [
+      ["ROM.1.json", "chapter", "ROM.1"],
+      ["ROM.2.1.json", "verse", "ROM.2.1"],
+      ["ROM.2.2.json", "verse", "ROM.2.2"],
+      ["ROM.2.3.json", "verse", "ROM.2.3"],
+      ["ROM.2.4.json", "verse", "ROM.2.4"],
+      ["ROM.2.5.json", "verse", "ROM.2.5"],
+    ]);
+    assert.deepEqual(result.writtenFiles.sort(), [
+      "ROM.1.json", "ROM.2.1.json", "ROM.2.2.json", "ROM.2.3.json", "ROM.2.4.json", "ROM.2.5.json",
+    ]);
+    assert.deepEqual(result.removedFiles, ["ROM.json"]);
+    assert.equal(await fileExists(join(outputDir, "references", "ROM.json")), false);
+    assert.deepEqual(await readReferences(outputDir, "ROM.2.1.json"), [
+      { ref: "ROM.2.1", raw: "Romans 2:1", occurrences: [{ documentId: "doc-1", page: 1 }, { documentId: "doc-2", page: 2 }] },
+    ]);
+    assert.deepEqual(JSON.parse(await readFile(resourcesPath, "utf8")).shards, result.resources.shards);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("Patch preserves resources.json properties it doesn't manage, such as the display name", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-preserve-"));
+
+  try {
+    const resourcesPath = await writePatchFixture(outputDir, romansBookFixture.shards, romansBookFixture.contents);
+    const original = JSON.parse(await readFile(resourcesPath, "utf8"));
+    await writeFile(resourcesPath, JSON.stringify({
+      ...original,
+      name: "OneDrive",
+      documentStoreAddress: "https://example.com/{documentId}",
+      documentManifestAddress: "documents.json",
+    }), "utf8");
+
+    const result = await Patch(resourcesPath, [romansGrowth], { bookThresholdBytes: 200, chapterThresholdBytes: 200 });
+
+    const written = JSON.parse(await readFile(resourcesPath, "utf8"));
+    assert.equal(written.name, "OneDrive");
+    assert.equal(written.documentStoreAddress, "https://example.com/{documentId}");
+    assert.equal(written.documentManifestAddress, "documents.json");
+    assert.notEqual(written.modifiedOn, "old");
+    assert.equal(written.shards.some((shard) => shard.file === "ROM.json"), false);
+    assert.equal(result.name, "OneDrive");
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("Patch keeps oversized shards whole when no thresholds are supplied", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-no-split-"));
+
+  try {
+    const resourcesPath = await writePatchFixture(outputDir, romansBookFixture.shards, romansBookFixture.contents);
+
+    const result = await PatchWithResult(resourcesPath, [romansGrowth]);
+
+    assert.deepEqual(result.resources.shards, [{ file: "ROM.json", scope: "book", refPrefix: "ROM" }]);
+    assert.deepEqual(result.writtenFiles, ["ROM.json"]);
+    assert.deepEqual(result.removedFiles, []);
+    assert.equal((await readReferences(outputDir, "ROM.json")).length, 6);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("PatchWithResult splits an oversized chapter shard into verses and never splits a verse shard", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-split-chapter-"));
+
+  try {
+    const resourcesPath = await writePatchFixture(outputDir, [
+      { file: "ROM.10.json", scope: "chapter", refPrefix: "ROM.10" },
+      { file: "EPH.5.3.json", scope: "verse", refPrefix: "EPH.5.3" },
+    ], {
+      "ROM.10.json": [{ ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "doc-1", page: 1 }] }],
+      "EPH.5.3.json": [{ ref: "EPH.5.3", raw: "Ephesians 5:3", occurrences: [{ documentId: "doc-1", page: 1 }] }],
+    });
+
+    const result = await PatchWithResult(resourcesPath, [JSON.stringify([
+      { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "doc-2", page: 3 }] },
+      { ref: "ROM.10.9", raw: "Romans 10:9", occurrences: [{ documentId: "doc-2", page: 3 }] },
+      { ref: "ROM.10.10", raw: "Romans 10:10", occurrences: [{ documentId: "doc-2", page: 3 }] },
+      {
+        ref: "EPH.5.3",
+        raw: "Ephesians 5:3",
+        occurrences: [2, 3, 4, 5, 6].map((page) => ({ documentId: "doc-2", page })),
+      },
+    ])], { bookThresholdBytes: 50, chapterThresholdBytes: 150 });
+
+    assert.deepEqual(result.resources.shards.map((shard) => shard.file).sort(), [
+      "EPH.5.3.json", "ROM.10.10.json", "ROM.10.8.json", "ROM.10.9.json",
+    ]);
+    assert.deepEqual(result.removedFiles, ["ROM.10.json"]);
+    assert.equal(await fileExists(join(outputDir, "references", "ROM.10.json")), false);
+    assert.equal((await readReferences(outputDir, "EPH.5.3.json"))[0].occurrences.length, 6);
+    assert.deepEqual((await readReferences(outputDir, "ROM.10.8.json"))[0].occurrences, [
+      { documentId: "doc-1", page: 1 },
+      { documentId: "doc-2", page: 3 },
+    ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("Patch routes a new ref in a chapter-split book to a new chapter shard, and in a verse-split chapter to a new verse shard", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-routing-"));
+
+  try {
+    const resourcesPath = await writePatchFixture(outputDir, [
+      { file: "ROM.9.json", scope: "chapter", refPrefix: "ROM.9" },
+      { file: "ROM.10.8.json", scope: "verse", refPrefix: "ROM.10.8" },
+    ], {
+      "ROM.9.json": [{ ref: "ROM.9.1", raw: "Romans 9:1", occurrences: [{ documentId: "doc-1", page: 1 }] }],
+      "ROM.10.8.json": [{ ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "doc-1", page: 1 }] }],
+    });
+    const newShards = [JSON.stringify([
+      { ref: "ROM.11.1", raw: "Romans 11:1", occurrences: [{ documentId: "doc-2", page: 2 }] },
+      { ref: "ROM.10.9", raw: "Romans 10:9", occurrences: [{ documentId: "doc-2", page: 2 }] },
+    ])];
+
+    assert.deepEqual((await resolvePatchShardFiles(resourcesPath, newShards)).sort(), ["ROM.10.9.json", "ROM.11.json"]);
+
+    const result = await PatchWithResult(resourcesPath, newShards);
+
+    assert.deepEqual(result.resources.shards.map((shard) => [shard.file, shard.scope, shard.refPrefix]).sort(), [
+      ["ROM.10.8.json", "verse", "ROM.10.8"],
+      ["ROM.10.9.json", "verse", "ROM.10.9"],
+      ["ROM.11.json", "chapter", "ROM.11"],
+      ["ROM.9.json", "chapter", "ROM.9"],
+    ]);
+    assert.equal(await fileExists(join(outputDir, "references", "ROM.json")), false);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("PatchWithResult merges a split piece into an already-listed shard, fetching it through ensureShardLocal", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-split-merge-"));
+  const remoteDir = await mkdtemp(join(tmpdir(), "marginalia-patch-split-remote-"));
+
+  try {
+    // Legacy layout: a stray book shard alongside a chapter shard for the same book. The chapter shard
+    // is listed but not staged locally, as with a remote-storage caller.
+    const resourcesPath = await writePatchFixture(outputDir, [
+      { file: "ROM.json", scope: "book", refPrefix: "ROM" },
+      { file: "ROM.2.json", scope: "chapter", refPrefix: "ROM.2" },
+    ], {
+      "ROM.json": [{ ref: "ROM.2.5", raw: "Romans 2:5", occurrences: [{ documentId: "doc-1", page: 1 }] }],
+    });
+    await writeFile(join(remoteDir, "ROM.2.json"), JSON.stringify([
+      { ref: "ROM.2.1", raw: "Romans 2:1", occurrences: [{ documentId: "doc-1", page: 7 }] },
+    ]), "utf8");
+    const fetched = [];
+
+    const result = await PatchWithResult(resourcesPath, [JSON.stringify([
+      { ref: "ROM.3.1", raw: "Romans 3:1", occurrences: [{ documentId: "doc-2", page: 2 }] },
+    ])], {
+      bookThresholdBytes: 100,
+      chapterThresholdBytes: 10000,
+      ensureShardLocal: async (file) => {
+        fetched.push(file);
+        await copyFile(join(remoteDir, file), join(outputDir, "references", file));
+      },
+    });
+
+    assert.deepEqual(fetched, ["ROM.2.json"]);
+    assert.deepEqual(result.resources.shards.map((shard) => shard.file).sort(), ["ROM.2.json", "ROM.3.json"]);
+    assert.deepEqual(result.writtenFiles.sort(), ["ROM.2.json", "ROM.3.json"]);
+    assert.deepEqual(result.removedFiles, ["ROM.json"]);
+    assert.deepEqual((await readReferences(outputDir, "ROM.2.json")).map((entry) => entry.ref), ["ROM.2.1", "ROM.2.5"]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+    await rm(remoteDir, { recursive: true, force: true });
   }
 });

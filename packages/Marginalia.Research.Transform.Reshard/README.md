@@ -9,7 +9,7 @@ import { Reshard } from "@marginalia/research-transform-reshard";
 
 await Reshard("/path/to/resources.json", {
   bookThresholdBytes: 500_000,
-  chapterThresholdBytes: 100_000,
+  chapterThresholdBytes: 500_000,
 });
 ```
 
@@ -28,7 +28,7 @@ await ReshardFromTemplate({
   resourcesPath: "/path/to/resources.json",
   verseEntryPathTemplate: "documents/{documentId[0..2]}/{hash[0..2]}/pages/page{page}.verses.json",
   bookThresholdBytes: 500_000,
-  chapterThresholdBytes: 100_000,
+  chapterThresholdBytes: 500_000,
 });
 ```
 
@@ -48,6 +48,10 @@ await PatchFromTemplate({
 
 `documentIds` is optional and matches against either a manifest document's `documentId` or its `hash` (whichever matches, so a manifest document's `documentId` can be any caller-chosen identifier). When supplied, only matching manifest documents are processed; unknown IDs fail before `Patch` changes any files. Discovered occurrences outside the selected documents are ignored.
 
+`PatchFromTemplate` also accepts `bookThresholdBytes` / `chapterThresholdBytes` (and `ensureShardLocal`), passed through to `Patch`: a patched shard that grows past its scope's threshold is split in place (book to chapters/verses, chapter to verses) instead of written, without reading any other shard or building a SQLite database. `PatchFromTemplateWithResult` returns `{ resources, writtenFiles, removedFiles }` for callers that mirror changes to remote storage. See the `Patch` size-threshold notes in `@marginalia/research-transform`.
+
 `PatchFromTemplate` is a thin wrapper over two steps you can call separately when you don't have local access to the full shard set: `buildNewShardsFromTemplate(options)` reads the template files and returns the raw shard JSON strings (`newShards`), and `resolvePatchShardFiles(resourcesPath, newShards)` (from `@marginalia/research-transform`) tells you exactly which shard files those imply — fetch only those from remote storage before running `Patch(resourcesPath, newShards)` yourself.
+
+Because patches keep shards within their thresholds, a full `Reshard` (which rebuilds every shard of a provider folder through a temporary SQLite database) is an administrative tool: use it after changing thresholds, migrating the shard format, or repairing a folder whose shards have drifted, not as routine maintenance.
 
 Node 22 or newer is required.

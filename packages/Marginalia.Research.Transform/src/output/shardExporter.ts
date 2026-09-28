@@ -40,7 +40,7 @@ function prepareExportDocuments(
 
   return result;
 }
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { StoredDocument, StoredVerseHit } from "../storage/sqlite/repository.js";
 import type { SqliteResearchRepository } from "../storage/sqlite/repository.js";
@@ -91,12 +91,25 @@ export interface ExportDocument {
   chapters?: ExportChapter[]; // Omitted entirely if no chapters were extracted
 }
 
-export interface ShardExporterOptions {
-  outputDir: string;
-  sourceMetadata: ExportSourceMetadata;
+export interface ShardThresholds {
   bookThresholdBytes: number;
   chapterThresholdBytes: number;
+}
+
+export interface ShardExporterOptions extends ShardThresholds {
+  outputDir: string;
+  sourceMetadata: ExportSourceMetadata;
   prettyPrint?: boolean;
+}
+
+export type ShardScope = "book" | "chapter" | "verse";
+
+export interface PlannedShard {
+  file: string;
+  scope: ShardScope;
+  refPrefix: string;
+  entries: VerseEntry[];
+  payload: string;
 }
 
 export interface ExportSourceMetadata {
@@ -113,6 +126,22 @@ export interface ExportResources {
   }>;
   documentManifestAddress?: string;
   referencesAddress?: string;
+}
+
+export interface PatchOptions extends Partial<ShardThresholds> {
+  /**
+   * Called before a split merges into a shard that resources.json lists but that may be absent locally
+   * (e.g. a remote-storage caller that only staged the files `resolvePatchShardFiles` named).
+   */
+  ensureShardLocal?: (file: string) => Promise<void>;
+}
+
+export interface PatchResult {
+  resources: ExportResources;
+  /** Shard files written by this patch that remain listed in resources.shards. */
+  writtenFiles: string[];
+  /** Shard files resources.shards listed before this patch that it no longer lists. */
+  removedFiles: string[];
 }
 
 interface ExportDocumentsFile {
@@ -146,33 +175,9 @@ export async function exportAdaptiveShards(
   };
 
   for (const [book, bookEntries] of groupedByBook.entries()) {
-    const bookFile = `${book}.json`;
-    const bookPayload = serializeJson(bookEntries, options.prettyPrint);
-
-    // If the entire book fits under the threshold, write it out as a single shard
-    if (Buffer.byteLength(bookPayload, "utf8") <= options.bookThresholdBytes) {
-      await writeFile(join(shardsDir, bookFile), bookPayload, "utf8");
-      resources.shards.push({ file: bookFile, scope: "book", refPrefix: book });
-      continue;
-    }
-
-    const chapters = groupBy(bookEntries, (entry) => entry.ref.split(".")[1] ?? "0");
-    for (const [chapter, chapterEntries] of chapters.entries()) {
-      const chapterFile = `${book}.${chapter}.json`;
-      const chapterPayload = serializeJson(chapterEntries, options.prettyPrint);
-
-      // If the chapter fits under the chapter threshold, write it out as a chapter-level shard
-      if (Buffer.byteLength(chapterPayload, "utf8") <= options.chapterThresholdBytes) {
-        await writeFile(join(shardsDir, chapterFile), chapterPayload, "utf8");
-        resources.shards.push({ file: chapterFile, scope: "chapter", refPrefix: `${book}.${chapter}` });
-        continue;
-      }
-      // If the chapter  is too big, break it down to verse-level shards
-      for (const verseEntry of chapterEntries) {
-        const verseFile = `${verseEntry.ref}.json`;
-        await writeFile(join(shardsDir, verseFile), serializeJson([verseEntry], options.prettyPrint), "utf8");
-        resources.shards.push({ file: verseFile, scope: "verse", refPrefix: verseEntry.ref });
-      }
+    for (const shard of planShards(bookEntries, { scope: "book", refPrefix: book }, options, options.prettyPrint)) {
+      await writeFile(join(shardsDir, shard.file), shard.payload, "utf8");
+      resources.shards.push({ file: shard.file, scope: shard.scope, refPrefix: shard.refPrefix });
     }
   }
 
@@ -205,13 +210,75 @@ export async function exportAdaptiveShards(
 }
 
 /**
+ * Decides the shard files for one book's or one chapter's entries: kept whole while under its scope's
+ * threshold, otherwise split one level down (book to chapters, chapter to verses), cascading as needed.
+ * Verse shards are never split further.
+ */
+export function planShards(
+  entries: VerseEntry[],
+  start: { scope: "book" | "chapter"; refPrefix: string },
+  thresholds: ShardThresholds,
+  prettyPrint = false,
+): PlannedShard[] {
+  if (start.scope === "chapter") {
+    return planChapterShards(entries, start.refPrefix, thresholds, prettyPrint);
+  }
+
+  const payload = serializeJson(entries, prettyPrint);
+  if (Buffer.byteLength(payload, "utf8") <= thresholds.bookThresholdBytes) {
+    return [{ file: `${start.refPrefix}.json`, scope: "book", refPrefix: start.refPrefix, entries, payload }];
+  }
+
+  const planned: PlannedShard[] = [];
+  for (const [chapter, chapterEntries] of groupBy(entries, (entry) => entry.ref.split(".")[1] ?? "0")) {
+    planned.push(...planChapterShards(chapterEntries, `${start.refPrefix}.${chapter}`, thresholds, prettyPrint));
+  }
+  return planned;
+}
+
+function planChapterShards(
+  entries: VerseEntry[],
+  refPrefix: string,
+  thresholds: ShardThresholds,
+  prettyPrint: boolean,
+): PlannedShard[] {
+  const payload = serializeJson(entries, prettyPrint);
+  if (Buffer.byteLength(payload, "utf8") <= thresholds.chapterThresholdBytes) {
+    return [{ file: `${refPrefix}.json`, scope: "chapter", refPrefix, entries, payload }];
+  }
+
+  // Entries sharing a ref (different raw spellings of the same verse) belong in the same verse file.
+  return [...groupBy(entries, (entry) => entry.ref)].map(([ref, verseEntries]) => ({
+    file: `${ref}.json`,
+    scope: "verse" as const,
+    refPrefix: ref,
+    entries: verseEntries,
+    payload: serializeJson(verseEntries, prettyPrint),
+  }));
+}
+
+/**
  * Replace occurrences for the documents represented by newShards without loading every shard at once.
  * Each manifest document is matched against verse-entry occurrences by either its `documentId` or its
  * `hash` (when present) — so the manifest's `documentId` is free to be any caller-chosen identifier
  * (e.g. a cloud file id) even when occurrences are tagged with the document's content hash instead.
  */
-export async function Patch(resourcesPath: string, newShards: string[]): Promise<ExportResources> {
-  const resources = parseResources(await readFile(resourcesPath, "utf8"));
+export async function Patch(resourcesPath: string, newShards: string[], options?: PatchOptions): Promise<ExportResources> {
+  return (await PatchWithResult(resourcesPath, newShards, options)).resources;
+}
+
+/**
+ * `Patch`, additionally reporting which shard files were written and which were removed so callers
+ * backed by remote storage can mirror exactly those changes.
+ *
+ * When thresholds are supplied, each patched or new shard is size-checked before it is written; one
+ * that exceeds its scope's threshold is never written and is split instead (book to chapters/verses,
+ * chapter to verses). Verse shards are never split.
+ */
+export async function PatchWithResult(resourcesPath: string, newShards: string[], options: PatchOptions = {}): Promise<PatchResult> {
+  const resourcesText = await readFile(resourcesPath, "utf8");
+  const resources = parseResources(resourcesText);
+  const originalFiles = resources.shards.map(shard => shard.file);
   const documentsManifestPath = resolveResourceFile(resourcesPath, resources.documentManifestAddress ?? "documents.json");
   const referencesDir = resolveResourceDirectory(resourcesPath, resources.referencesAddress ?? "references/");
   const incoming = buildPatchTargets(newShards, resources.shards);
@@ -240,31 +307,100 @@ export async function Patch(resourcesPath: string, newShards: string[]): Promise
     throw new Error(`Patch contains document IDs not contained in the affiliated documents.json: ${unknownDocumentIds.join(", ")}`);
   }
 
-  for (const [file, target] of incoming) {
-    if (!resources.shards.some(shard => shard.file === file)) {
-      continue;
-    }
-    const shardPath = join(referencesDir, file);
-    const entries = await readShard(shardPath);
-    const patchedEntries = replaceDocumentOccurrences(entries, target.entries, documentIds);
+  const thresholds: ShardThresholds = {
+    bookThresholdBytes: options.bookThresholdBytes ?? Number.POSITIVE_INFINITY,
+    chapterThresholdBytes: options.chapterThresholdBytes ?? Number.POSITIVE_INFINITY,
+  };
+  const writtenFiles = new Set<string>();
+  const isListed = (file: string) => resources.shards.some(shard => shard.file === file);
 
-    if (JSON.stringify(patchedEntries) !== JSON.stringify(entries)) {
-      await writeFile(shardPath, serializeJson(patchedEntries), "utf8");
-    }
-  }
+  // Writes a shard when it fits its scope's threshold; otherwise splits it and settles each piece,
+  // merging a piece into any same-named shard that is already listed.
+  const settle = async (
+    shard: ExportResources["shards"][number],
+    entries: VerseEntry[],
+    changed: boolean,
+  ): Promise<void> => {
+    const shardPath = join(referencesDir, shard.file);
+    const payload = serializeJson(entries);
+    const limit = shard.scope === "book"
+      ? thresholds.bookThresholdBytes
+      : shard.scope === "chapter" ? thresholds.chapterThresholdBytes : Number.POSITIVE_INFINITY;
 
-  for (const [file, target] of incoming) {
-    if (resources.shards.some(shard => shard.file === file)) {
-      continue;
+    if (shard.scope === "verse" || Buffer.byteLength(payload, "utf8") <= limit) {
+      if (changed) {
+        await writeFile(shardPath, payload, "utf8");
+        writtenFiles.add(shard.file);
+        if (!isListed(shard.file)) {
+          resources.shards.push({ file: shard.file, scope: shard.scope, refPrefix: shard.refPrefix });
+        }
+      }
+      return;
     }
 
-    await writeFile(join(referencesDir, file), serializeJson([...target.entries.values()]), "utf8");
-    resources.shards.push({ file, scope: target.scope, refPrefix: target.refPrefix });
+    resources.shards = resources.shards.filter(listed => listed.file !== shard.file);
+    writtenFiles.delete(shard.file);
+    await rm(shardPath, { force: true });
+
+    for (const piece of planShards(entries, { scope: shard.scope, refPrefix: shard.refPrefix }, thresholds)) {
+      let pieceEntries = piece.entries;
+      if (isListed(piece.file)) {
+        await options.ensureShardLocal?.(piece.file);
+        pieceEntries = mergeEntries(await readShard(join(referencesDir, piece.file)), piece.entries);
+      }
+      await settle(piece, pieceEntries, true);
+    }
+  };
+
+  const applyTarget = async (target: PatchTarget, rerouted = false): Promise<void> => {
+    const shard = { file: target.file, scope: target.scope, refPrefix: target.refPrefix };
+    if (isListed(target.file)) {
+      const entries = await readShard(join(referencesDir, target.file));
+      const patchedEntries = replaceDocumentOccurrences(entries, target.entries, documentIds);
+      await settle(shard, patchedEntries, JSON.stringify(patchedEntries) !== JSON.stringify(entries));
+    } else if (!rerouted && originalFiles.includes(target.file)) {
+      // An earlier split in this run replaced this shard, so route its entries against the current topology.
+      for (const reroutedTarget of buildPatchTargets([JSON.stringify([...target.entries.values()])], resources.shards).values()) {
+        await applyTarget(reroutedTarget, true);
+      }
+    } else {
+      await settle(shard, [...target.entries.values()], true);
+    }
+  };
+
+  // Existing shards first, so a new shard that a split has since created is patched rather than replaced.
+  const orderedTargets = [...incoming.values()].sort((left, right) =>
+    Number(!originalFiles.includes(left.file)) - Number(!originalFiles.includes(right.file)),
+  );
+  for (const target of orderedTargets) {
+    await applyTarget(target);
   }
 
   resources.modifiedOn = new Date().toISOString();
-  await writeFile(resourcesPath, serializeJson(resources), "utf8");
-  return resources;
+  // Properties Patch doesn't model (e.g. the provider display `name`) are caller-owned and kept as-is.
+  const updatedResources: ExportResources = { ...(JSON.parse(resourcesText) as Record<string, unknown>), ...resources };
+  await writeFile(resourcesPath, serializeJson(updatedResources), "utf8");
+
+  const finalFiles = new Set(resources.shards.map(shard => shard.file));
+  return {
+    resources: updatedResources,
+    writtenFiles: [...writtenFiles].filter(file => finalFiles.has(file)),
+    removedFiles: [...new Set(originalFiles)].filter(file => !finalFiles.has(file)),
+  };
+}
+
+function mergeEntries(existing: VerseEntry[], incoming: VerseEntry[]): VerseEntry[] {
+  const merged = new Map<string, VerseEntry>();
+  for (const entry of [...existing, ...incoming]) {
+    const key = `${entry.ref}|${entry.raw}`;
+    const current = merged.get(key);
+    merged.set(key, {
+      ref: entry.ref,
+      raw: entry.raw,
+      occurrences: deduplicateOccurrences([...(current?.occurrences ?? []), ...entry.occurrences]),
+    });
+  }
+  return [...merged.values()];
 }
 
 /**
@@ -400,19 +536,32 @@ function buildPatchTargets(newShards: string[], resources: ExportResources["shar
     const matchingShard = resources
       .filter(shard => entry.ref === shard.refPrefix || entry.ref.startsWith(`${shard.refPrefix}.`))
       .sort((left, right) => right.refPrefix.length - left.refPrefix.length)[0];
-    const book = entry.ref.split(".")[0] ?? "UNK";
-    const file = matchingShard?.file ?? `${book}.json`;
-    const target = targets.get(file) ?? {
-      file,
-      scope: matchingShard?.scope ?? "book",
-      refPrefix: matchingShard?.refPrefix ?? book,
+    const destination = matchingShard ?? newShardDestination(entry.ref, resources);
+    const target = targets.get(destination.file) ?? {
+      file: destination.file,
+      scope: destination.scope,
+      refPrefix: destination.refPrefix,
       entries: new Map<string, VerseEntry>(),
     };
     target.entries.set(`${entry.ref}|${entry.raw}`, entry);
-    targets.set(file, target);
+    targets.set(destination.file, target);
   }
 
   return targets;
+}
+
+// A ref with no matching shard gets a new shard at the deepest level its book (or chapter) is already
+// split into, so a split book never grows a book-level shard alongside its chapter or verse shards.
+function newShardDestination(ref: string, resources: ExportResources["shards"]): ExportResources["shards"][number] {
+  const [book = "UNK", chapter = "0"] = ref.split(".");
+  const chapterPrefix = `${book}.${chapter}`;
+  if (resources.some(shard => shard.scope === "verse" && shard.refPrefix.startsWith(`${chapterPrefix}.`))) {
+    return { file: `${ref}.json`, scope: "verse", refPrefix: ref };
+  }
+  if (resources.some(shard => shard.scope !== "book" && shard.refPrefix.startsWith(`${book}.`))) {
+    return { file: `${chapterPrefix}.json`, scope: "chapter", refPrefix: chapterPrefix };
+  }
+  return { file: `${book}.json`, scope: "book", refPrefix: book };
 }
 
 function replaceDocumentOccurrences(

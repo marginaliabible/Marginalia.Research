@@ -11,6 +11,7 @@ import {
 import {
   buildNewShardsFromTemplate,
   PatchFromTemplate,
+  PatchFromTemplateWithResult,
   Reshard,
   ReshardFromTemplate,
 } from "../packages/Marginalia.Research.Transform.Reshard/dist/index.js";
@@ -226,6 +227,46 @@ test("PatchFromTemplate patches only selected documents", async () => {
     assert.deepEqual(romShard.find((entry) => entry.ref === "ROM.10.9").occurrences, [
       { documentId: "doc-one", page: 4 },
     ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("PatchFromTemplateWithResult passes thresholds through so an oversized patched shard is split", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-template-split-"));
+
+  try {
+    await exportAdaptiveShards(
+      [{ book: "ROM", chapter: 10, verse: 8, rawRef: "Romans 10:8", documentId: "doc-two", pageNumber: 1 }],
+      [
+        { documentId: "doc-one", title: "Doc One", tags: [], hash: "abc" },
+        { documentId: "doc-two", title: "Doc Two", tags: [], hash: "def" },
+      ],
+      {
+        outputDir,
+        sourceMetadata: { name: "Test" },
+        bookThresholdBytes: 10000,
+        chapterThresholdBytes: 10000,
+      },
+    );
+
+    await mkdir(join(outputDir, "updates"), { recursive: true });
+    await writeFile(join(outputDir, "updates", "doc-one.json"), JSON.stringify([
+      { ref: "ROM.1.1", raw: "Romans 1:1", occurrences: [{ documentId: "doc-one", page: 4 }] },
+    ]), "utf8");
+
+    const result = await PatchFromTemplateWithResult({
+      resourcesPath: join(outputDir, "resources.json"),
+      verseEntryPathTemplate: "updates/{documentId}.json",
+      documentIds: ["doc-one"],
+      bookThresholdBytes: 100,
+      chapterThresholdBytes: 10000,
+    });
+
+    assert.deepEqual(result.resources.shards.map((shard) => shard.file).sort(), ["ROM.1.json", "ROM.10.json"]);
+    assert.deepEqual(result.writtenFiles.sort(), ["ROM.1.json", "ROM.10.json"]);
+    assert.deepEqual(result.removedFiles, ["ROM.json"]);
+    assert.equal(await exists(join(outputDir, "references", "ROM.json")), false);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

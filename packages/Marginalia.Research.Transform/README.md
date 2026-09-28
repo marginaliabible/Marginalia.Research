@@ -93,10 +93,27 @@ import { Patch } from "@marginalia/research-transform";
 await Patch("/path/to/resources.json", [pageReferences.json]);
 ```
 
-The first argument is the local path to `resources.json`. `Patch` resolves `documentManifestAddress` and `referencesAddress` from that resource file, falling back to `documents.json` and `references/` relative to the resource file. It first validates every distinct `documentId` in the incoming shard JSON, so an unknown document fails before any output is changed. Each manifest document is matched against these ids by either its own `documentId` or its `hash` property (whichever matches) — so the manifest's `documentId` is free to be any caller-chosen identifier (e.g. a cloud file id) even when occurrences are tagged with the document's content hash instead. For matched document IDs, existing occurrences in the incoming references' target shards are replaced with the incoming occurrences while occurrences from other documents and unrelated shards are preserved. Reapplying the same patch is idempotent.
+The first argument is the local path to `resources.json`. `Patch` resolves `documentManifestAddress` and `referencesAddress` from that resource file, falling back to `documents.json` and `references/` relative to the resource file. It first validates every distinct `documentId` in the incoming shard JSON, so an unknown document fails before any output is changed. Each manifest document is matched against these ids by either its own `documentId` or its `hash` property (whichever matches) — so the manifest's `documentId` is free to be any caller-chosen identifier (e.g. a cloud file id) even when occurrences are tagged with the document's content hash instead. For matched document IDs, existing occurrences in the incoming references' target shards are replaced with the incoming occurrences while occurrences from other documents and unrelated shards are preserved. Reapplying the same patch is idempotent. In `resources.json`, only `shards` and `modifiedOn` are changed; other properties (such as `name` or `documentStoreAddress`) are caller-owned and preserved.
 
-Only target shard files are read; the complete resource shard set is not scanned. A reference not covered by the current resource index is added to a new book-level shard, such as `GEN.json`, and that shard is added to `resources.shards`. `Patch` currently works with local filesystem exports; object-storage support should be provided by a future storage adapter.
+Only target shard files are read; the complete resource shard set is not scanned. A reference not covered by the current resource index is added to a new shard at the deepest level its book is already split into: a verse shard (e.g. `ROM.10.9.json`) when its chapter already has verse shards, a chapter shard (e.g. `ROM.11.json`) when its book already has chapter or verse shards, otherwise a book-level shard such as `GEN.json`. The new shard is added to `resources.shards`. `Patch` currently works with local filesystem exports; object-storage support should be provided by a future storage adapter.
+
+#### Size thresholds
+
+Pass `bookThresholdBytes` / `chapterThresholdBytes` as a third argument to keep patched shards within the same limits `exportAdaptiveShards` uses:
+
+```ts
+await Patch("/path/to/resources.json", [pageReferences.json], {
+  bookThresholdBytes: 500_000,
+  chapterThresholdBytes: 500_000,
+});
+```
+
+Each patched or new shard is size-checked before it is written. A book shard over `bookThresholdBytes` is never written; it is split into chapter shards instead, with any chapter still over `chapterThresholdBytes` split into verse shards. A chapter shard over `chapterThresholdBytes` is split into verse shards. Verse shards are never split. Only the oversized shard's own entries are involved; no other shard is read and no SQLite database is used. The replaced file is deleted and its `resources.shards` entry is replaced by the new ones. Without thresholds, `Patch` never splits.
+
+`PatchWithResult` takes the same arguments and returns `{ resources, writtenFiles, removedFiles }` so remote-storage callers can upload exactly the files written and delete exactly the files a split replaced. If a split produces a piece whose filename is already listed in `resources.shards` (possible only with older layouts), the piece is merged into it; pass `ensureShardLocal(file)` to fetch such a file locally first.
+
+`planShards(entries, { scope, refPrefix }, thresholds)` exposes the book to chapter to verse decision itself; both `exportAdaptiveShards` and `Patch` use it.
 
 **Note** Due to the nature of the method, `Patch` does not presently support remote `resources.json` files containing remote URLs for `documentManifestAddress` or `referencesAddress`.
 
-Callers backed by remote storage (no local copy of the full shard set) can call `resolvePatchShardFiles(resourcesPath, newShards)` first to learn exactly which shard files (new and existing) a given `Patch` call will touch, without reading any shard content — fetch just those files locally, then call `Patch` as usual.
+Callers backed by remote storage (no local copy of the full shard set) can call `resolvePatchShardFiles(resourcesPath, newShards)` first to learn exactly which shard files (new and existing) a given `Patch` call will touch, without reading any shard content — fetch just those files locally, then call `PatchWithResult` and mirror its `writtenFiles` / `removedFiles` back to storage. Upload the written shards before `resources.json`, and delete the removed shards after it, so readers never see `resources.json` list a file that isn't there yet.

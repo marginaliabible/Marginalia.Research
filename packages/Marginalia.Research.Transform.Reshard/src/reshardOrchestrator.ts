@@ -1,12 +1,14 @@
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
-  Patch,
+  PatchWithResult,
   exportAdaptiveShards,
   openResearchDatabase,
   SqliteResearchRepository,
   type ExportDocument,
   type ExportResources,
+  type PatchOptions,
+  type PatchResult,
   type VerseEntry,
 } from "@marginalia/research-transform";
 
@@ -21,7 +23,7 @@ export interface ReshardFromTemplateOptions extends ReshardOptions {
   verseEntryPathTemplate: string;
 }
 
-export interface PatchFromTemplateOptions {
+export interface PatchFromTemplateOptions extends PatchOptions {
   resourcesPath: string;
   verseEntryPathTemplate: string;
   documentIds?: string[];
@@ -110,8 +112,16 @@ export async function buildNewShardsFromTemplate(options: PatchFromTemplateOptio
 }
 
 export async function PatchFromTemplate(options: PatchFromTemplateOptions): Promise<ExportResources> {
+  return (await PatchFromTemplateWithResult(options)).resources;
+}
+
+export async function PatchFromTemplateWithResult(options: PatchFromTemplateOptions): Promise<PatchResult> {
   const newShards = await buildNewShardsFromTemplate(options);
-  return Patch(options.resourcesPath, newShards);
+  return PatchWithResult(options.resourcesPath, newShards, {
+    bookThresholdBytes: options.bookThresholdBytes,
+    chapterThresholdBytes: options.chapterThresholdBytes,
+    ensureShardLocal: options.ensureShardLocal,
+  });
 }
 
 async function runReshard(

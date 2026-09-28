@@ -235,7 +235,7 @@ function parseCliOptions(args: string[]): CliOptions {
 		searchExcludeTags: lists.get("--search-exclude-tags") ?? [],
 		extractTags: lists.get("--extract-tags") ?? [],
 		bookThresholdBytes: toPositiveInt(map.get("--book-threshold"), 500_000),
-		chapterThresholdBytes: toPositiveInt(map.get("--chapter-threshold"), 100_000),
+		chapterThresholdBytes: toPositiveInt(map.get("--chapter-threshold"), 500_000),
 		includeChapters,
 		prettyPrint: process.env.PRETTY_PRINT_JSON === "true",
 	};
