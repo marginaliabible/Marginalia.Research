@@ -578,7 +578,9 @@ function replaceDocumentOccurrences(
     if (incoming) {
       occurrences.push(...incoming.occurrences);
     }
-    result.set(key, { ref: entry.ref, raw: entry.raw, occurrences: deduplicateOccurrences(occurrences) });
+    if (occurrences.length > 0) {
+      result.set(key, { ref: entry.ref, raw: entry.raw, occurrences: deduplicateOccurrences(occurrences) });
+    }
   }
 
   for (const incoming of incomingEntries?.values() ?? []) {

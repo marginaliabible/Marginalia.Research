@@ -9,6 +9,8 @@ import {
   PatchWithResult,
   exportAdaptiveShards,
   extractPageReferences,
+  getBookAliasKeys,
+  normalizeBookName,
   parseScriptureHits,
   resolvePatchShardFiles,
 } from "../packages/Marginalia.Research.Transform/dist/index.js";
@@ -42,6 +44,159 @@ test("parseScriptureHits collapses duplicate references on one page", () => {
   assert.equal(result.hits[0]?.book, "ROM");
   assert.equal(result.hits[0]?.chapter, 10);
   assert.equal(result.hits[0]?.verse, 9);
+});
+
+test("parseScriptureHits keeps every distinct citation of a verse on one page", () => {
+  const result = extractPageReferences({ text: "1 Pet. 2:24 and later 1Pe 2:24.", documentId: "doc-raws", pageNumber: 3 });
+
+  assert.deepEqual(result.entries, [
+    { ref: "1PE.2.24", raw: "1 Pet. 2:24", occurrences: [{ documentId: "doc-raws", page: 3 }] },
+    { ref: "1PE.2.24", raw: "1Pe 2:24", occurrences: [{ documentId: "doc-raws", page: 3 }] },
+  ]);
+  assert.equal(result.referenceCount, 2);
+});
+
+test("parseScriptureHits keeps a range's first verse when a single citation of it came first", () => {
+  const result = parseScriptureHits({ text: "Rom 12:6 says it; Romans 12:6-8 expands.", documentId: "doc-range", pageNumber: 1 });
+
+  assert.deepEqual(
+    result.hits.map((hit) => [`${hit.book}.${hit.chapter}.${hit.verse}`, hit.rawRef]),
+    [
+      ["ROM.12.6", "Rom 12:6"],
+      ["ROM.12.6", "Romans 12:6-8"],
+      ["ROM.12.7", "Romans 12:6-8"],
+      ["ROM.12.8", "Romans 12:6-8"],
+    ],
+  );
+});
+
+test("parseScriptureHits drops exact references that do not exist", () => {
+  const refsOf = (text) =>
+    parseScriptureHits({ text, documentId: "doc-valid", pageNumber: 1 }).hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`);
+
+  assert.deepEqual(refsOf("1 Samuel 40:1"), []);
+  assert.deepEqual(refsOf("Rom 17:1"), []);
+  assert.deepEqual(refsOf("Ps 23:5-8"), ["PSA.23.5", "PSA.23.6"]);
+  assert.deepEqual(refsOf("Rom 3:23, 99"), ["ROM.3.23"]);
+  assert.deepEqual(refsOf("Jude 24-26"), ["JUD.1.24", "JUD.1.25"]);
+  assert.deepEqual(refsOf("Mal 4:6; 1 Samuel 17:45"), ["MAL.4.6", "1SA.17.45"]);
+});
+
+const hitsOf = (text) =>
+  parseScriptureHits({ text, documentId: "doc-books", pageNumber: 1 }).hits.map((hit) => [`${hit.book}.${hit.chapter}.${hit.verse}`, hit.rawRef]);
+
+test("parseScriptureHits reads Isa as Isaiah, never roman I + Sa", () => {
+  assert.deepEqual(hitsOf("Isa 53:5"), [["ISA.53.5", "Isa 53:5"]]);
+  assert.deepEqual(hitsOf("Isa 63:17"), [["ISA.63.17", "Isa 63:17"]]);
+  assert.deepEqual(hitsOf("Isa 3:4"), [["ISA.3.4", "Isa 3:4"]]);
+  assert.equal(hitsOf("ISA 24:1-23").length, 23);
+  assert.deepEqual(hitsOf("Isa. 35:1-10")[0], ["ISA.35.1", "Isa. 35:1-10"]);
+  assert.deepEqual(hitsOf("Isa 53:S"), [["ISA.53.5", "Isa 53:S"]]);
+
+  assert.deepEqual(hitsOf("I Sa 3:4"), [["1SA.3.4", "I Sa 3:4"]]);
+  assert.deepEqual(hitsOf("1 Sa 3:4"), [["1SA.3.4", "1 Sa 3:4"]]);
+  assert.deepEqual(hitsOf("ISam 3:4"), [["1SA.3.4", "ISam 3:4"]]);
+});
+
+test("parseScriptureHits still reads compact numbered abbreviations next to Isa", () => {
+  const refsOf = (text) => hitsOf(text).map(([ref]) => ref);
+
+  assert.deepEqual(refsOf("2Ch. 17. 14"), ["2CH.17.14"]);
+  assert.deepEqual(refsOf("2Sa. 6. 3"), ["2SA.6.3"]);
+  assert.deepEqual(refsOf("2Ti. i. 13"), ["2TI.1.13"]);
+  assert.deepEqual(refsOf("2Ki. i. 2"), ["2KI.1.2"]);
+  assert.deepEqual(refsOf("2Pe. 2. 4"), ["2PE.2.4"]);
+  assert.deepEqual(refsOf("2Th. 2. 15"), ["2TH.2.15"]);
+  assert.deepEqual(refsOf("2Co. 5. 10"), ["2CO.5.10"]);
+  assert.deepEqual(refsOf("1Samuel 14: 47-52"), ["1SA.14.47", "1SA.14.48", "1SA.14.49", "1SA.14.50", "1SA.14.51", "1SA.14.52"]);
+  assert.deepEqual(refsOf("1Sam 16: 23"), ["1SA.16.23"]);
+  assert.deepEqual(refsOf("2Sam. 5: 22-25"), ["2SA.5.22", "2SA.5.23", "2SA.5.24", "2SA.5.25"]);
+  assert.deepEqual(refsOf("2Ki, 13:10"), ["2KI.13.10"]);
+  assert.deepEqual(refsOf("2Ki, 18:13-16"), ["2KI.18.13", "2KI.18.14", "2KI.18.15", "2KI.18.16"]);
+});
+
+test("every book alias reads as its own book in exact and concordance forms", () => {
+  const titleCase = (alias) =>
+    alias
+      .replace(/^(i{1,3})(?=\s|[a-z])/, (roman) => roman.toUpperCase())
+      .replace(/(^|\s|\d|I)([a-z])/g, (_, lead, letter) => lead + letter.toUpperCase());
+
+  for (const alias of getBookAliasKeys()) {
+    const book = normalizeBookName(alias);
+    if (!book) {
+      continue;
+    }
+    const spelling = titleCase(alias);
+    const forms = [`${spelling} 1:2`, `${spelling}. 1:2`];
+    // Only the exact pattern reads spelled-out multi-word names (`First Samuel`, `Song of Songs`).
+    if (/^(?:(?:[123]|i{1,3}) )?\S+$/.test(alias)) {
+      forms.push(`${spelling}, 1:2`, `${spelling} 1: 2`);
+      if (alias !== "jud") {
+        forms.push(`${spelling}. 1. 2`);
+      }
+    }
+    for (const form of forms) {
+      assert.deepEqual(hitsOf(`see ${form} here`).map(([ref]) => ref), [`${book}.1.2`], form);
+    }
+  }
+});
+
+test("parseScriptureHits reads mixed-case iSa as 1 Samuel and every other Isa casing as Isaiah", () => {
+  assert.deepEqual(hitsOf("iSa. 20. 22"), [["1SA.20.22", "iSa. 20. 22"]]);
+  assert.deepEqual(hitsOf("iSa. 17. 55"), [["1SA.17.55", "iSa. 17. 55"]]);
+  assert.deepEqual(hitsOf("iSa. 17. 40"), [["1SA.17.40", "iSa. 17. 40"]]);
+  assert.deepEqual(hitsOf("iSa. i. 13 Now Hannah"), [["1SA.1.13", "iSa. i. 13"]]);
+  assert.deepEqual(hitsOf("iSa. I . 7"), [["1SA.1.7", "iSa. I . 7"]]);
+
+  assert.deepEqual(hitsOf("Isa. 53. 5"), [["ISA.53.5", "Isa. 53. 5"]]);
+  assert.deepEqual(hitsOf("ISA. 53. 5"), [["ISA.53.5", "ISA. 53. 5"]]);
+  assert.deepEqual(hitsOf("isa. 53. 5"), [["ISA.53.5", "isa. 53. 5"]]);
+});
+
+test("parseScriptureHits needs a capitalized Jud and a colon to read Judges", () => {
+  for (const text of [
+    "king of Jud. 14. 17",
+    "governor of Jud. 2. 2",
+    "children of Jud. 19. 9",
+    "king of Jud. 3. 10",
+    "God jud. 3. 31",
+    "a jud. 5 . 9",
+    "with just jud. 16. 19",
+    "Jud. 6. 13 why then is all this befallen us",
+    "jud 3:11",
+  ]) {
+    assert.deepEqual(hitsOf(text), [], text);
+  }
+  assert.deepEqual(hitsOf("Jud. 2:1-5").map(([ref]) => ref), ["JDG.2.1", "JDG.2.2", "JDG.2.3", "JDG.2.4", "JDG.2.5"]);
+  assert.deepEqual(hitsOf("JUD 3:11"), [["JDG.3.11", "JUD 3:11"]]);
+});
+
+test("parseScriptureHits reads Jud as Judges and Jude only as Jude", () => {
+  assert.deepEqual(hitsOf("Jud 3:11"), [["JDG.3.11", "Jud 3:11"]]);
+  assert.deepEqual(hitsOf("Jud 20:1, 28"), [["JDG.20.1", "Jud 20:1, 28"], ["JDG.20.28", "Jud 20:1, 28"]]);
+  assert.equal(hitsOf("Jud 2:1-5").length, 5);
+  for (const text of ["Samson (Jud. 13-16)", "(Jud. 21)", "(Jud. 4-5)", "(Jud. 17-18, 19-21)", "Jud 3"]) {
+    assert.deepEqual(hitsOf(text), [], text);
+  }
+
+  assert.deepEqual(hitsOf("Jude 3"), [["JUD.1.3", "Jude 3"]]);
+  assert.deepEqual(hitsOf("Jude 1:3"), [["JUD.1.3", "Jude 1:3"]]);
+  assert.deepEqual(hitsOf("Jude 24-25"), [["JUD.1.24", "Jude 24-25"], ["JUD.1.25", "Jude 24-25"]]);
+});
+
+test("parseScriptureHits falls back from a numbered book without that verse to the unnumbered book", () => {
+  assert.deepEqual(hitsOf("Miss Tuezilla Schaaf 3 John 13:1 1 Now before the feast"), [["JHN.13.1", "John 13:1"]]);
+  assert.deepEqual(hitsOf("2 John 3:16"), [["JHN.3.16", "John 3:16"]]);
+  assert.deepEqual(hitsOf("2 John 20:1"), [["JHN.20.1", "John 20:1"]]);
+  assert.deepEqual(hitsOf("III John 13:1"), [["JHN.13.1", "John 13:1"]]);
+  assert.deepEqual(hitsOf("gospel of John chapter 1 John 1:17"), [["JHN.1.17", "John 1:17"]]);
+  assert.deepEqual(hitsOf("chapter 3 John 3:16"), [["JHN.3.16", "John 3:16"]]);
+
+  assert.deepEqual(hitsOf("2 Kings 25:1"), [["2KI.25.1", "2 Kings 25:1"]]);
+  assert.deepEqual(hitsOf("2 John 1:12-14"), [["2JN.1.12", "2 John 1:12-14"], ["2JN.1.13", "2 John 1:12-14"]]);
+  assert.deepEqual(hitsOf("1 Co 3:25"), []);
+  assert.deepEqual(hitsOf("3 John 2:\n2 Beloved"), [["3JN.1.2", "3 John 2"]]);
+  assert.deepEqual(hitsOf("3 John 2:\n3 John 2"), [["3JN.1.2", "3 John 2"]]);
 });
 
 test("parseScriptureHits handles Eph, 1 Cor, and II Th reference forms", () => {
@@ -96,6 +251,22 @@ test("parseScriptureHits supports compact numeric aliases for numbered books", (
 
   const refs = result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`);
   assert.deepEqual(refs, ["1CO.9.11", "2TH.3.6", "3JN.1.2"]);
+});
+
+test("parseScriptureHits keeps the matched page text as rawRef, collapsing whitespace", () => {
+  const result = parseScriptureHits({
+    text: "See Rom. 9:4 and Romans  10:8.",
+    documentId: "doc-raw",
+    pageNumber: 1,
+  });
+
+  assert.deepEqual(
+    result.hits.map((hit) => [`${hit.book}.${hit.chapter}.${hit.verse}`, hit.rawRef, hit.matchKind]),
+    [
+      ["ROM.9.4", "Rom. 9:4", "exact"],
+      ["ROM.10.8", "Romans 10:8", "exact"],
+    ],
+  );
 });
 
 test("extractPageReferences returns shard JSON and raw reference count", () => {
@@ -315,6 +486,48 @@ test("Patch matches occurrences by hash when a document's documentId is a differ
     assert.deepEqual(romShard.find((entry) => entry.ref === "ROM.10.8").occurrences, [
       { documentId: hash, page: 4 },
     ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("Patch drops an entry left without occurrences when a document's raw spelling changes", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-patch-raw-change-"));
+
+  try {
+    await exportAdaptiveShards(
+      [
+        { book: "ROM", chapter: 9, verse: 4, rawRef: "Rom 9:4", documentId: "doc-1", pageNumber: 1 },
+        { book: "ROM", chapter: 10, verse: 8, rawRef: "Rom 10:8", documentId: "doc-1", pageNumber: 1 },
+        { book: "ROM", chapter: 10, verse: 8, rawRef: "Rom 10:8", documentId: "doc-2", pageNumber: 2 },
+      ],
+      [
+        { documentId: "doc-1", title: "Doc 1", tags: [] },
+        { documentId: "doc-2", title: "Doc 2", tags: [] },
+      ],
+      {
+        outputDir,
+        sourceMetadata: { name: "Test" },
+        bookThresholdBytes: 10000,
+        chapterThresholdBytes: 10000,
+      },
+    );
+
+    const resourcesPath = join(outputDir, "resources.json");
+    await Patch(resourcesPath, [JSON.stringify([
+      { ref: "ROM.9.4", raw: "Rom. 9:4", occurrences: [{ documentId: "doc-1", page: 1 }] },
+      { ref: "ROM.10.8", raw: "Rom. 10:8", occurrences: [{ documentId: "doc-1", page: 1 }] },
+    ])]);
+
+    const romShard = JSON.parse(await readFile(join(outputDir, "references", "ROM.json"), "utf8"));
+    assert.deepEqual(
+      romShard.sort((left, right) => `${left.ref}|${left.raw}`.localeCompare(`${right.ref}|${right.raw}`)),
+      [
+        { ref: "ROM.10.8", raw: "Rom 10:8", occurrences: [{ documentId: "doc-2", page: 2 }] },
+        { ref: "ROM.10.8", raw: "Rom. 10:8", occurrences: [{ documentId: "doc-1", page: 1 }] },
+        { ref: "ROM.9.4", raw: "Rom. 9:4", occurrences: [{ documentId: "doc-1", page: 1 }] },
+      ],
+    );
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

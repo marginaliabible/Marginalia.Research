@@ -86,6 +86,137 @@ test("OCR-tolerant pass rejects look-alikes that are not scripture references", 
   assert.deepEqual(refsOf(parse("the ground is soil")), []);
 });
 
+test("Rev. Bill bylines never produce a reference", () => {
+  for (const text of [
+    "Rev. Bill Greene",
+    "Rev, Bill Berryhill",
+    "Rev Bill Greene",
+    "REV. BILL GREENE",
+    "Rev.  Bill Greene",
+    "Rev.\nBill Greene",
+    "Rev. Billy Graham",
+  ]) {
+    assert.deepEqual(refsOf(parse(text)), [], text);
+  }
+});
+
+test("the Rev. Bill blacklist leaves genuine Revelation references alone", () => {
+  assert.deepEqual(refsOf(parse("Rev. 8:11")), ["REV.8.11"]);
+  assert.deepEqual(refsOf(parse("Rev 8:11")), ["REV.8.11"]);
+  assert.deepEqual(refsOf(parse("Rev. Bill Greene preached on Rev. 8:11 and Rom 4:25")), ["REV.8.11", "ROM.4.25"].sort());
+  assert.equal(hitFor(parse("Rev, Bill Berryhill: Rev 8:11"), "REV.8.11")?.rawRef, "Rev 8:11");
+});
+
+test("a sentence-starting pronoun I after a chapter is not read as verse 1", () => {
+  const text = "Please turn to Isaiah chapter 55, Isaiah 55. I remember when we had our first child";
+  assert.deepEqual(parse(text).hits, []);
+  assert.deepEqual(extractPageReferences({ text, documentId: "doc-ocr", pageNumber: 1 }).entries, []);
+  assert.deepEqual(refsOf(parse("Isaiah 55.\nI remember")), []);
+  assert.deepEqual(refsOf(parse("Romans 3. I think")), []);
+});
+
+test("the pronoun I rule leaves other look-alike verse readings alone", () => {
+  for (const text of [
+    "Isaiah 55:l",
+    "Isaiah 55:I",
+    "Isaiah 55.l",
+    "Isaiah 55. 1",
+    "Isaiah 55. l and",
+    "Isaiah 55:I remember",
+    "Isaiah 55.I remember",
+    "Isaiah 55. I",
+  ]) {
+    assert.deepEqual(refsOf(parse(text)), ["ISA.55.1"], text);
+  }
+  assert.deepEqual(refsOf(parse("John 3. I6")), ["JHN.3.16"]);
+  assert.equal(hitFor(parse("Isaiah 55. l and"), "ISA.55.1")?.rawRef, "Isaiah 55. l");
+  assert.equal(hitFor(parse("Isaiah 55. 1 remember"), "ISA.55.1")?.rawRef, "Isaiah 55. 1");
+  assert.equal(hitFor(parse("Isaiah 55:1 I remember"), "ISA.55.1")?.matchKind, "exact");
+});
+
+test("the pronoun I rule covers contractions after a sentence-ending period", () => {
+  assert.deepEqual(refsOf(parse("please turn to Romans 3.\nI\u2019ll be sharing")), []);
+  for (const text of ["Romans 3. I'll", "Romans 3. I'm", "Romans 3. I\u2019ve", "Romans 3. I'd"]) {
+    assert.deepEqual(refsOf(parse(text)), [], text);
+  }
+  assert.deepEqual(refsOf(parse("Romans 3:I\u2019ll")), ["ROM.3.1"]);
+  assert.deepEqual(refsOf(parse("Romans 3.I'll")), ["ROM.3.1"]);
+  assert.deepEqual(refsOf(parse("Romans 3. l'll")), ["ROM.3.1"]);
+});
+
+test("single-chapter books accept verse-only notation", () => {
+  assert.deepEqual(refsOf(parse("3 John 2")), ["3JN.1.2"]);
+  assert.deepEqual(refsOf(parse("Jude 3")), ["JUD.1.3"]);
+  assert.deepEqual(refsOf(parse("Philemon 10")), ["PHM.1.10"]);
+  assert.deepEqual(refsOf(parse("Obadiah 4")), ["OBA.1.4"]);
+  assert.deepEqual(refsOf(parse("II Jn 5")), ["2JN.1.5"]);
+  assert.deepEqual(refsOf(parse("Jude 3-4")), ["JUD.1.3", "JUD.1.4"]);
+  assert.equal(hitFor(parse("Jude 3-4"), "JUD.1.3")?.rawRef, "Jude 3-4");
+
+  const heading = parse("3 John 2:\n2 Beloved, I pray");
+  assert.deepEqual(refsOf(heading), ["3JN.1.2"]);
+  assert.equal(heading.hits.length, 1);
+  assert.equal(hitFor(heading, "3JN.1.2")?.rawRef, "3 John 2");
+  assert.deepEqual(refsOf(parse("3 John 2:\n3 John 2")), ["3JN.1.2"]);
+});
+
+test("single-chapter verse-only notation leaves chapter:verse and non-verses alone", () => {
+  assert.deepEqual(refsOf(parse("Jude 1:3")), ["JUD.1.3"]);
+  assert.deepEqual(refsOf(parse("3 John 1:4")), ["3JN.1.4"]);
+  assert.deepEqual(refsOf(parse("Philemon 1:10")), ["PHM.1.10"]);
+  assert.deepEqual(refsOf(parse("Jude 1")), []);
+  assert.deepEqual(refsOf(parse("Jude 30")), []);
+  assert.deepEqual(refsOf(parse("at 3 pm 4 people")), []);
+  assert.deepEqual(refsOf(parse("Jude 3, 2 Peter 1:5")), ["2PE.1.5", "JUD.1.3"]);
+});
+
+test("a book number before John never falls back to the Gospel of John", () => {
+  assert.deepEqual(refsOf(parse("1 John 6:\n3 text")), []);
+  assert.deepEqual(refsOf(parse("3 Jhn 1:4")), []);
+  assert.deepEqual(refsOf(parse("III John 2:\n2 Beloved")), ["3JN.1.2"]);
+
+  const list = parse("Rom 3:23, 1 John 1:9");
+  assert.deepEqual(refsOf(list), ["1JN.1.9", "ROM.3.23"]);
+  assert.equal(hitFor(list, "ROM.3.23")?.rawRef, "Rom 3:23");
+});
+
+test("the book-number guard only applies to a number directly before the book", () => {
+  assert.deepEqual(refsOf(parse("John 3:16")), ["JHN.3.16"]);
+  assert.deepEqual(refsOf(parse("Matt 5:3 John 3:16")), ["JHN.3.16", "MAT.5.3"]);
+  assert.deepEqual(refsOf(parse("verse 13 John 3:16")), ["JHN.3.16"]);
+  assert.deepEqual(refsOf(parse("Rom 3:23,24 says")), ["ROM.3.23", "ROM.3.24"]);
+  assert.deepEqual(refsOf(parse("1 Samuel 17:45")), ["1SA.17.45"]);
+});
+
+test("an abbreviated book's last letter is not split off as a chapter digit", () => {
+  for (const text of [
+    "Turn to Gal. 6",
+    "trip to Jerusalem in Gal. 2",
+    "[Turn to Gal. 2]",
+    "[Open to Gal. 3]",
+    "[Turn to Col. 3]",
+  ]) {
+    assert.deepEqual(refsOf(parse(text)), [], text);
+  }
+
+  const thess = parse("I Thess. 5:13 says to");
+  assert.deepEqual(refsOf(thess), ["1TH.5.13"]);
+  assert.equal(hitFor(thess, "1TH.5.13")?.rawRef, "I Thess. 5:13");
+  assert.deepEqual(refsOf(parse("II Thess. 3:10")), ["2TH.3.10"]);
+});
+
+test("glued and look-alike chapter digits still match next to abbreviated books", () => {
+  assert.deepEqual(refsOf(parse("Gal. 6:1")), ["GAL.6.1"]);
+  assert.deepEqual(refsOf(parse("Col. 3:16")), ["COL.3.16"]);
+  assert.deepEqual(refsOf(parse("Turn to Gal. 6 and Col. 3:16")), ["COL.3.16"]);
+
+  const glued = parse("Lukel: 6,59,63");
+  assert.deepEqual(refsOf(glued), ["LUK.1.59", "LUK.1.6", "LUK.1.63"]);
+  assert.equal(hitFor(glued, "LUK.1.6")?.matchKind, "ocr-tolerant");
+  assert.deepEqual(refsOf(parse("Eph. S:19")), ["EPH.5.19"]);
+  assert.deepEqual(refsOf(parse("Matt Si14-16")), ["MAT.5.14", "MAT.5.15", "MAT.5.16"]);
+});
+
 test("a lone T is not a numeral prefix", () => {
   assert.deepEqual(refsOf(parse("T John 1:5")), ["JHN.1.5"]);
 });

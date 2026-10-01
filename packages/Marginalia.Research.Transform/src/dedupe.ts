@@ -5,7 +5,7 @@ export function dedupePageHits(hits: VerseHit[]): VerseHit[] {
   const output: VerseHit[] = [];
 
   for (const hit of hits) {
-    const key = `${hit.documentId}|${hit.pageNumber}|${hit.book}|${hit.chapter}|${hit.verse}`;
+    const key = `${hit.documentId}|${hit.pageNumber}|${hit.book}|${hit.chapter}|${hit.verse}|${hit.rawRef}`;
     if (seen.has(key)) {
       continue;
     }

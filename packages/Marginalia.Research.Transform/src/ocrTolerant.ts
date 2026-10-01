@@ -1,4 +1,4 @@
-import { normalizeBookName } from "./books.js";
+import { followsBookNumber, normalizeBookName } from "./books.js";
 import { expandVerseSpec } from "./verseSpec.js";
 import { isValidRef } from "./versification.js";
 import type { VerseRef } from "./types.js";
@@ -51,11 +51,14 @@ const CHAPTER_VERSE_PATTERN = new RegExp(
   `(${GLYPH}{1,7})(?:\\s*([:;.])\\s*(${GLYPH}{1,3}))?((?:\\s*[-,]\\s*\\d{1,3})*)(?![A-Za-z0-9])`,
   "y",
 );
+// `Isaiah 55. I remember`, `Romans 3. I’ll`: a sentence-ending period then the pronoun `I`, not verse 1.
+const PRONOUN_I_AFTER_PERIOD = /\s*\.\s+I(?:\s+|['\u2019])[A-Za-z]/y;
 const TRAILING_CHAPTER_GLYPH = /[sSlIOoZB]$/;
 const NUMERAL_GLYPHS = /^[Iil|T]+$/;
 const LEADING_PUNCTUATION = /^[("'[\u201C\u2018*]+/;
 const TRAILING_BOOK_PUNCTUATION = /[.:;,]$/;
 const LETTERS_ONLY = /^[A-Za-z]+$/;
+const COLON_ONLY_BOOK = /^jud$/i;
 
 interface Token {
   text: string;
@@ -82,6 +85,7 @@ interface ChapterVerseReading {
   chapter: number;
   verse: number;
   rest: string;
+  separator: string;
   mapped: boolean;
   hasDigit: boolean;
   end: number;
@@ -96,15 +100,15 @@ interface Candidate {
 /**
  * Find references the exact parser misses because of OCR misreads (e.g. `Ron 4:25`, `ICar 1:30`,
  * `Rom Sil`, `Matts: 14-16`, `TI Cor. 4:6`). Every correction must produce a reference that exists,
- * and candidates overlapping an exact match are ignored.
+ * and candidates overlapping an excluded span (exact matches, blacklisted text) are ignored.
  */
-export function findOcrTolerantMatches(text: string, exactSpans: readonly TextSpan[]): OcrTolerantMatch[] {
+export function findOcrTolerantMatches(text: string, excludedSpans: readonly TextSpan[]): OcrTolerantMatch[] {
   const tokens: Token[] = [...text.matchAll(/\S+/g)].map((match) => ({ text: match[0], index: match.index }));
   const matches: OcrTolerantMatch[] = [];
 
   let tokenIndex = 0;
   while (tokenIndex < tokens.length) {
-    const candidate = pickCandidate(text, tokens, tokenIndex, exactSpans);
+    const candidate = pickCandidate(text, tokens, tokenIndex, excludedSpans);
     if (!candidate) {
       tokenIndex += 1;
       continue;
@@ -128,11 +132,11 @@ function pickCandidate(
   text: string,
   tokens: readonly Token[],
   tokenIndex: number,
-  exactSpans: readonly TextSpan[],
+  excludedSpans: readonly TextSpan[],
 ): Candidate | null {
   const candidates = buildBookContexts(tokens, tokenIndex)
     .flatMap((context) => evaluateContext(text, tokens, context))
-    .filter((candidate) => !exactSpans.some((span) => candidate.span.start < span.end && span.start < candidate.span.end));
+    .filter((candidate) => !excludedSpans.some((span) => candidate.span.start < span.end && span.start < candidate.span.end));
 
   if (candidates.length === 0) {
     return null;
@@ -167,7 +171,11 @@ function buildBookContexts(tokens: readonly Token[], tokenIndex: number): BookCo
     });
   }
 
-  for (let length = 1; length <= 3 && length < tokenText.length; length += 1) {
+  // A letters-only token the unnumbered context reads whole (`Isa`) never hides a glued numeral (`I` + `Sa`);
+  // `2Ch` is a compact alias too, but only the glued split can read it.
+  const tokenCore = tokenText.replace(TRAILING_BOOK_PUNCTUATION, "");
+  const gluedLimit = LETTERS_ONLY.test(tokenCore) && normalizeBookName(tokenCore) ? 0 : 3;
+  for (let length = 1; length <= gluedLimit && length < tokenText.length; length += 1) {
     const glued = readNumeralPrefix(tokenText.slice(0, length));
     const rest = tokenText.slice(length);
     if (!glued || !/^[A-Za-z]/.test(rest)) {
@@ -220,7 +228,12 @@ function evaluateContext(text: string, tokens: readonly Token[], context: BookCo
     }
   }
 
-  if (core.length >= MIN_FUZZY_BOOK_LENGTH && TRAILING_CHAPTER_GLYPH.test(core)) {
+  // A book name's own last letter is not a glued chapter digit: `Gal. 6` is not `Ga 1:6`.
+  if (
+    core.length >= MIN_FUZZY_BOOK_LENGTH &&
+    TRAILING_CHAPTER_GLYPH.test(core) &&
+    !normalizeBookName(bookKey(core, context.numeral))
+  ) {
     const splitCore = core.slice(0, -1);
     const book = normalizeBookName(bookKey(splitCore, context.numeral));
     if (book) {
@@ -231,6 +244,10 @@ function evaluateContext(text: string, tokens: readonly Token[], context: BookCo
     }
   }
 
+  // The numbered reading starting at the book number was already tried; never fall back to `John` from `3 John`.
+  if (context.numeral === 0) {
+    return candidates.filter((candidate) => !followsBookNumber(text, context.bookStart, candidate.refs[0]!.book, core));
+  }
   return candidates;
 }
 
@@ -290,6 +307,10 @@ function readCandidates(
     if (!reading.hasDigit && (bookCore.length < MIN_FUZZY_BOOK_LENGTH || !/^[A-Z]/.test(bookCore))) {
       continue;
     }
+    // Concordance `Jud. 14. 17` is Judah or a truncated `judgment`; only `Jud 3:11` is Judges.
+    if (COLON_ONLY_BOOK.test(bookCore) && reading.separator !== ":") {
+      continue;
+    }
 
     const cost = baseCost + (reading.mapped ? 1 : 0);
     if (cost > MAX_CORRECTIONS) {
@@ -320,6 +341,12 @@ function readChapterVerse(text: string, index: number): ChapterVerseReading[] {
   const rest = match[4] ?? "";
   const end = index + match[0].length;
 
+  // Shards have no chapter-only reference, so the whole reading is dropped rather than kept as `Isaiah 55`.
+  PRONOUN_I_AFTER_PERIOD.lastIndex = index + head.length;
+  if (separator === "." && PRONOUN_I_AFTER_PERIOD.test(text)) {
+    return [];
+  }
+
   const splits: Array<{ chapter: string; verse: string; separator: string }> = [];
   if (separator && firstVerse) {
     splits.push({ chapter: head, verse: firstVerse, separator });
@@ -344,6 +371,7 @@ function readChapterVerse(text: string, index: number): ChapterVerseReading[] {
       chapter: Number.parseInt(chapterDigits, 10),
       verse: Number.parseInt(verseDigits, 10),
       rest,
+      separator: split.separator,
       mapped: /[^0-9]/.test(raw) || split.separator !== ":",
       hasDigit: /[0-9]/.test(raw),
       end,
