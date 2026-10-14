@@ -110,10 +110,34 @@ await Patch("/path/to/resources.json", [pageReferences.json], {
 
 Each patched or new shard is size-checked before it is written. A book shard over `bookThresholdBytes` is never written; it is split into chapter shards instead, with any chapter still over `chapterThresholdBytes` split into verse shards. A chapter shard over `chapterThresholdBytes` is split into verse shards. Verse shards are never split. Only the oversized shard's own entries are involved; no other shard is read and no SQLite database is used. The replaced file is deleted and its `resources.shards` entry is replaced by the new ones. Without thresholds, `Patch` never splits.
 
-`PatchWithResult` takes the same arguments and returns `{ resources, writtenFiles, removedFiles }` so remote-storage callers can upload exactly the files written and delete exactly the files a split replaced. If a split produces a piece whose filename is already listed in `resources.shards` (possible only with older layouts), the piece is merged into it; pass `ensureShardLocal(file)` to fetch such a file locally first.
+`PatchWithResult` takes the same arguments and returns `{ resources, writtenFiles, removedFiles, removedOccurrences, keptDocumentIds, scannedShards }` so remote-storage callers can upload exactly the files written and delete exactly the files a split replaced (or a removal emptied). If a split produces a piece whose filename is already listed in `resources.shards` (possible only with older layouts), the piece is merged into it. `ensureShardLocal(file)` is called before every read of a listed shard, so a remote-storage caller can fetch shards lazily; it may be called for a file that is already local and must be idempotent.
 
 `planShards(entries, { scope, refPrefix }, thresholds)` exposes the book to chapter to verse decision itself; both `exportAdaptiveShards` and `Patch` use it.
 
 **Note** Due to the nature of the method, `Patch` does not presently support remote `resources.json` files containing remote URLs for `documentManifestAddress` or `referencesAddress`.
 
-Callers backed by remote storage (no local copy of the full shard set) can call `resolvePatchShardFiles(resourcesPath, newShards)` first to learn exactly which shard files (new and existing) a given `Patch` call will touch, without reading any shard content — fetch just those files locally, then call `PatchWithResult` and mirror its `writtenFiles` / `removedFiles` back to storage. Upload the written shards before `resources.json`, and delete the removed shards after it, so readers never see `resources.json` list a file that isn't there yet.
+Callers backed by remote storage (no local copy of the full shard set) can call `resolvePatchShardFiles(resourcesPath, newShards, { removalShards })` first to learn exactly which shard files (new and existing) a given `Patch` call will touch, without reading any shard content — fetch just those files locally, then call `PatchWithResult` and mirror its `writtenFiles` / `removedFiles` back to storage. Upload the written shards before `resources.json`, and delete the removed shards after it, so readers never see `resources.json` list a file that isn't there yet.
+
+### Removing documents
+
+`Patch` only replaces occurrences of documents present in the incoming entries, so a document that leaves the library (deselected, or edited and re-indexed under a new content hash) needs an explicit removal:
+
+```ts
+import { PatchWithResult, RemoveDocumentsFromShards } from "@marginalia/research-transform";
+
+// Replace: add the new version and remove the old one in one pass (each shard read and written once).
+await PatchWithResult(resourcesPath, newVersionShards, {
+  removeDocumentIds: [oldHash],
+  removalShards: oldVersionVerseFiles, // the old version's own page verse JSON, used only for routing
+});
+
+// Removal only.
+await RemoveDocumentsFromShards(resourcesPath, { documentIds: [hash], removalShards, dryRun: true });
+```
+
+- Occurrences tagged with a removed ID are dropped from every shard its `removalShards` entries route to. Routing uses the same longest-prefix match against the **current** `resources.shards` as additions, so a book split into chapter or verse shards since the document was indexed is handled. Removal never creates a shard. The filter is per shard and per ID, so raw spellings don't need to match.
+- IDs in `scanForDocumentIds` have no routing data (e.g. their package was purged): every listed shard is read, one at a time, and stripped of them. `scannedShards` reports how many.
+- An ID that documents.json still uses (as `documentId` or `hash`, e.g. an identical copy) or that the incoming entries carry is never removed; it is reported in `keptDocumentIds`.
+- A shard left with no entries is deleted, unlisted, and reported in `removedFiles`. Small shards are never merged back.
+- `removedOccurrences` maps each removed ID to `{ occurrences, shards }`.
+- `dryRun: true` computes all of the above without writing or deleting any file (including `resources.json`).

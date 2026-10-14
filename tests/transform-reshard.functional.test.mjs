@@ -63,8 +63,9 @@ test("Reshard reconstructs mixed shard data and replaces the configured shard se
     assert.equal(await exists(join(outputDir, "refs", "ROM.json")), false);
     assert.equal(await exists(join(outputDir, "refs", "ROM.10.8.json")), true);
     assert.equal(await exists(join(outputDir, "refs", "ROM.10.9.json")), true);
+    // Re-tagged with the document's content hash, which is what shards identify documents by.
     assert.deepEqual(JSON.parse(await readFile(join(outputDir, "refs", "ROM.10.8.json"), "utf8")), [
-      { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "doc-1", page: 1 }] },
+      { ref: "ROM.10.8", raw: "Romans 10:8", occurrences: [{ documentId: "hash-1", page: 1 }] },
     ]);
     assert.equal(await readFile(join(outputDir, "library.json"), "utf8"), originalLibrary);
     assert.equal(await readFile(join(outputDir, "manifest.json"), "utf8"), originalDocuments);
@@ -180,8 +181,115 @@ test("ReshardFromTemplate reads one file per document when page is absent", asyn
 
     assert.deepEqual(result.shards.map((shard) => shard.file), ["EPH.json"]);
     assert.deepEqual(JSON.parse(await readFile(join(outputDir, "references", "EPH.json"), "utf8")), [
-      { ref: "EPH.5.3", raw: "Ephesians 5:3", occurrences: [{ documentId: "doc-one", page: 7 }] },
+      { ref: "EPH.5.3", raw: "Ephesians 5:3", occurrences: [{ documentId: "abcdef", page: 7 }] },
     ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("ReshardFromTemplate tags occurrences by content hash and stages documents sharing one hash once", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-reshard-hash-"));
+  const hash = "f".repeat(64);
+
+  try {
+    await writeFile(join(outputDir, "documents.json"), JSON.stringify({
+      documents: [
+        { documentId: "cloud-item-1", title: "Copy 1", tags: [], hash },
+        { documentId: "cloud-item-2", title: "Copy 2", tags: [], hash },
+      ],
+    }), "utf8");
+    await mkdir(join(outputDir, "docs", hash), { recursive: true });
+    await writeFile(join(outputDir, "docs", hash, "page1.verses.json"), JSON.stringify([
+      { ref: "ROM.1.1", raw: "Rom 1:1", occurrences: [{ documentId: hash, page: 1 }] },
+      // An occurrence tagged with a provider id still lands under the hash.
+      { ref: "ROM.1.2", raw: "Rom 1:2", occurrences: [{ documentId: "cloud-item-2", page: 1 }] },
+    ]), "utf8");
+    const resourcesPath = join(outputDir, "resources.json");
+    await writeFile(resourcesPath, JSON.stringify({ modifiedOn: "old", shards: [] }), "utf8");
+
+    const result = await ReshardFromTemplate({
+      resourcesPath,
+      verseEntryPathTemplate: "docs/{hash}/page{page}.verses.json",
+      bookThresholdBytes: 10000,
+      chapterThresholdBytes: 10000,
+    });
+
+    assert.deepEqual(result.shards.map((shard) => shard.file), ["ROM.json"]);
+    assert.deepEqual(JSON.parse(await readFile(join(outputDir, "references", "ROM.json"), "utf8")), [
+      { ref: "ROM.1.1", raw: "Rom 1:1", occurrences: [{ documentId: hash, page: 1 }] },
+      { ref: "ROM.1.2", raw: "Rom 1:2", occurrences: [{ documentId: hash, page: 1 }] },
+    ]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("ReshardFromTemplate reads every page after a missing one", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-reshard-gap-"));
+
+  try {
+    await writeFile(join(outputDir, "documents.json"), JSON.stringify({
+      documents: [{ documentId: "doc", title: "Doc", tags: [], hash: "abc" }],
+    }), "utf8");
+    await mkdir(join(outputDir, "docs", "abc"), { recursive: true });
+    // Pages 2 and 3 have no text, so no verse file; pages 1, 4 and 10 do.
+    for (const page of [1, 4, 10]) {
+      await writeFile(join(outputDir, "docs", "abc", `page${page}.verses.json`), JSON.stringify([
+        { ref: `ROM.${page}.1`, raw: `Rom ${page}:1`, occurrences: [{ documentId: "abc", page }] },
+      ]), "utf8");
+    }
+    await writeFile(join(outputDir, "docs", "abc", "page4.txt"), "not a verse file", "utf8");
+    const resourcesPath = join(outputDir, "resources.json");
+    await writeFile(resourcesPath, JSON.stringify({ modifiedOn: "old", shards: [] }), "utf8");
+
+    await ReshardFromTemplate({
+      resourcesPath,
+      verseEntryPathTemplate: "docs/{hash}/page{page}.verses.json",
+      bookThresholdBytes: 10000,
+      chapterThresholdBytes: 10000,
+    });
+
+    const entries = JSON.parse(await readFile(join(outputDir, "references", "ROM.json"), "utf8"));
+    assert.deepEqual(entries.map((entry) => entry.ref).sort(), ["ROM.1.1", "ROM.10.1", "ROM.4.1"]);
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+test("ReshardFromTemplate stages a large library in one transaction", async () => {
+  const outputDir = await mkdtemp(join(tmpdir(), "marginalia-reshard-bulk-"));
+
+  try {
+    const documents = Array.from({ length: 20 }, (_, index) => ({ documentId: `doc-${index}`, title: `Doc ${index}`, tags: [], hash: `h${index}` }));
+    await writeFile(join(outputDir, "documents.json"), JSON.stringify({ documents }), "utf8");
+    for (const document of documents) {
+      await mkdir(join(outputDir, "docs", document.hash), { recursive: true });
+      for (let page = 1; page <= 10; page += 1) {
+        const entries = Array.from({ length: 100 }, (_, verse) => ({
+          ref: `PSA.${page}.${verse + 1}`,
+          raw: `Ps ${page}:${verse + 1}`,
+          occurrences: [{ documentId: document.hash, page }],
+        }));
+        await writeFile(join(outputDir, "docs", document.hash, `page${page}.verses.json`), JSON.stringify(entries), "utf8");
+      }
+    }
+    const resourcesPath = join(outputDir, "resources.json");
+    await writeFile(resourcesPath, JSON.stringify({ modifiedOn: "old", shards: [] }), "utf8");
+
+    const startedAt = Date.now();
+    await ReshardFromTemplate({
+      resourcesPath,
+      verseEntryPathTemplate: "docs/{hash}/page{page}.verses.json",
+      bookThresholdBytes: 10_000_000,
+      chapterThresholdBytes: 10_000_000,
+    });
+    const elapsedMs = Date.now() - startedAt;
+
+    const entries = JSON.parse(await readFile(join(outputDir, "references", "PSA.json"), "utf8"));
+    assert.equal(entries.reduce((total, entry) => total + entry.occurrences.length, 0), 20_000);
+    // Autocommitting 20k rows takes tens of seconds; one transaction takes well under one.
+    assert.ok(elapsedMs < 15_000, `reshard took ${elapsedMs}ms`);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

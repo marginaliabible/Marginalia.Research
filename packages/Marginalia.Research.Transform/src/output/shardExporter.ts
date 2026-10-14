@@ -130,10 +130,34 @@ export interface ExportResources {
 
 export interface PatchOptions extends Partial<ShardThresholds> {
   /**
-   * Called before a split merges into a shard that resources.json lists but that may be absent locally
-   * (e.g. a remote-storage caller that only staged the files `resolvePatchShardFiles` named).
+   * Called before every read of a shard resources.json lists, which may be absent locally (e.g. a
+   * remote-storage caller that only staged the files `resolvePatchShardFiles` named, or a removal that
+   * scans every shard). May be called for a file that is already local, so it must be idempotent.
    */
   ensureShardLocal?: (file: string) => Promise<void>;
+  /**
+   * Document IDs or hashes whose occurrences are removed from every shard they route to. An ID that
+   * documents.json or the incoming entries still use is kept (see `PatchResult.keptDocumentIds`).
+   */
+  removeDocumentIds?: string[];
+  /**
+   * JSON arrays of the removed documents' own verse entries. Used only to route the removal to the
+   * listed shards their refs fall in; never added.
+   */
+  removalShards?: string[];
+  /**
+   * Removed IDs with no routing data (e.g. a document whose package was already purged): every listed
+   * shard is read, one at a time, and stripped of them.
+   */
+  scanForDocumentIds?: string[];
+  /** Computes the result without writing or deleting any file. */
+  dryRun?: boolean;
+}
+
+export interface RemovedOccurrences {
+  occurrences: number;
+  /** Shards that held at least one of the occurrences. */
+  shards: number;
 }
 
 export interface PatchResult {
@@ -142,6 +166,20 @@ export interface PatchResult {
   writtenFiles: string[];
   /** Shard files resources.shards listed before this patch that it no longer lists. */
   removedFiles: string[];
+  /** Occurrences removed (or, in a dry run, that would be) per removed document ID. */
+  removedOccurrences: Record<string, RemovedOccurrences>;
+  /** Requested removals skipped because documents.json or the incoming entries still use them. */
+  keptDocumentIds: string[];
+  /** Listed shards read only because a removed ID had no routing data. */
+  scannedShards: number;
+}
+
+export interface RemoveDocumentsOptions extends Partial<ShardThresholds> {
+  documentIds: string[];
+  removalShards?: string[];
+  scanForDocumentIds?: string[];
+  dryRun?: boolean;
+  ensureShardLocal?: (file: string) => Promise<void>;
 }
 
 interface ExportDocumentsFile {
@@ -153,6 +191,8 @@ interface PatchTarget {
   scope: "book" | "chapter" | "verse";
   refPrefix: string;
   entries: Map<string, VerseEntry>;
+  /** Removed documents' entries that routed here; kept so a split earlier in the run can reroute them. */
+  removalEntries: Map<string, VerseEntry>;
 }
 
 export async function exportAdaptiveShards(
@@ -274,6 +314,10 @@ export async function Patch(resourcesPath: string, newShards: string[], options?
  * When thresholds are supplied, each patched or new shard is size-checked before it is written; one
  * that exceeds its scope's threshold is never written and is split instead (book to chapters/verses,
  * chapter to verses). Verse shards are never split.
+ *
+ * `removeDocumentIds` strips those documents' occurrences in the same pass, so replacing a document
+ * (new hash in, old hash out) reads and writes each affected shard once. A shard left with no entries
+ * is deleted and unlisted.
  */
 export async function PatchWithResult(resourcesPath: string, newShards: string[], options: PatchOptions = {}): Promise<PatchResult> {
   const resourcesText = await readFile(resourcesPath, "utf8");
@@ -283,6 +327,9 @@ export async function PatchWithResult(resourcesPath: string, newShards: string[]
   const referencesDir = resolveResourceDirectory(resourcesPath, resources.referencesAddress ?? "references/");
   const incoming = buildPatchTargets(newShards, resources.shards);
   const documentIds = new Set<string>();
+  const dryRun = options.dryRun === true;
+  // Dry-run writes land here (null = deleted) so a later read in the same run sees them.
+  const overlay = new Map<string, string | null>();
 
   for (const target of incoming.values()) {
     for (const entry of target.entries.values()) {
@@ -307,6 +354,66 @@ export async function PatchWithResult(resourcesPath: string, newShards: string[]
     throw new Error(`Patch contains document IDs not contained in the affiliated documents.json: ${unknownDocumentIds.join(", ")}`);
   }
 
+  // A removed ID that a remaining document still uses (identical copies share a hash) is kept.
+  const requestedRemovals = [...new Set((options.removeDocumentIds ?? []).map(id => String(id).trim()).filter(Boolean))];
+  const keptDocumentIds = requestedRemovals.filter(id => knownDocumentIds.has(id) || documentIds.has(id));
+  const removeIds = new Set(requestedRemovals.filter(id => !keptDocumentIds.includes(id)));
+  const scanIds = new Set((options.scanForDocumentIds ?? []).filter(id => removeIds.has(id)));
+  const filterIds = new Set([...documentIds, ...removeIds]);
+  const removedOccurrences = new Map<string, RemovedOccurrences>([...removeIds].map(id => [id, { occurrences: 0, shards: 0 }]));
+  const scanFiles = new Set<string>();
+  let scannedShards = 0;
+
+  if (removeIds.size > 0) {
+    addRemovalTargets(incoming, parseVerseEntryShards(options.removalShards ?? [], "removalShards"), resources.shards);
+    if (scanIds.size > 0) {
+      for (const shard of resources.shards) {
+        scanFiles.add(shard.file);
+        if (!incoming.has(shard.file)) {
+          incoming.set(shard.file, { ...shard, entries: new Map(), removalEntries: new Map() });
+        }
+      }
+    }
+  }
+
+  const tally = (counts: Map<string, number>): void => {
+    for (const [id, count] of counts) {
+      const total = removedOccurrences.get(id);
+      if (total && count > 0) {
+        total.occurrences += count;
+        total.shards += 1;
+      }
+    }
+  };
+
+  const readListedShard = async (file: string): Promise<VerseEntry[]> => {
+    const staged = overlay.get(file);
+    if (staged !== undefined) {
+      if (staged === null) {
+        throw new Error(`Shard ${file} was deleted earlier in this patch`);
+      }
+      return parseShard(staged, file);
+    }
+    await options.ensureShardLocal?.(file);
+    return readShard(join(referencesDir, file));
+  };
+
+  const writeShard = async (file: string, payload: string): Promise<void> => {
+    if (dryRun) {
+      overlay.set(file, payload);
+    } else {
+      await writeFile(join(referencesDir, file), payload, "utf8");
+    }
+  };
+
+  const deleteShard = async (file: string): Promise<void> => {
+    if (dryRun) {
+      overlay.set(file, null);
+    } else {
+      await rm(join(referencesDir, file), { force: true });
+    }
+  };
+
   const thresholds: ShardThresholds = {
     bookThresholdBytes: options.bookThresholdBytes ?? Number.POSITIVE_INFINITY,
     chapterThresholdBytes: options.chapterThresholdBytes ?? Number.POSITIVE_INFINITY,
@@ -321,7 +428,16 @@ export async function PatchWithResult(resourcesPath: string, newShards: string[]
     entries: VerseEntry[],
     changed: boolean,
   ): Promise<void> => {
-    const shardPath = join(referencesDir, shard.file);
+    // An emptied shard is deleted and unlisted rather than left as an empty file; small shards are never merged back.
+    if (entries.length === 0) {
+      if (isListed(shard.file) || writtenFiles.has(shard.file)) {
+        resources.shards = resources.shards.filter(listed => listed.file !== shard.file);
+        writtenFiles.delete(shard.file);
+        await deleteShard(shard.file);
+      }
+      return;
+    }
+
     const payload = serializeJson(entries);
     const limit = shard.scope === "book"
       ? thresholds.bookThresholdBytes
@@ -329,7 +445,7 @@ export async function PatchWithResult(resourcesPath: string, newShards: string[]
 
     if (shard.scope === "verse" || Buffer.byteLength(payload, "utf8") <= limit) {
       if (changed) {
-        await writeFile(shardPath, payload, "utf8");
+        await writeShard(shard.file, payload);
         writtenFiles.add(shard.file);
         if (!isListed(shard.file)) {
           resources.shards.push({ file: shard.file, scope: shard.scope, refPrefix: shard.refPrefix });
@@ -340,13 +456,14 @@ export async function PatchWithResult(resourcesPath: string, newShards: string[]
 
     resources.shards = resources.shards.filter(listed => listed.file !== shard.file);
     writtenFiles.delete(shard.file);
-    await rm(shardPath, { force: true });
+    await deleteShard(shard.file);
 
     for (const piece of planShards(entries, { scope: shard.scope, refPrefix: shard.refPrefix }, thresholds)) {
       let pieceEntries = piece.entries;
       if (isListed(piece.file)) {
-        await options.ensureShardLocal?.(piece.file);
-        pieceEntries = mergeEntries(await readShard(join(referencesDir, piece.file)), piece.entries);
+        const existing = removeOccurrences(await readListedShard(piece.file), removeIds);
+        tally(existing.removed);
+        pieceEntries = mergeEntries(existing.entries, piece.entries);
       }
       await settle(piece, pieceEntries, true);
     }
@@ -355,12 +472,21 @@ export async function PatchWithResult(resourcesPath: string, newShards: string[]
   const applyTarget = async (target: PatchTarget, rerouted = false): Promise<void> => {
     const shard = { file: target.file, scope: target.scope, refPrefix: target.refPrefix };
     if (isListed(target.file)) {
-      const entries = await readShard(join(referencesDir, target.file));
-      const patchedEntries = replaceDocumentOccurrences(entries, target.entries, documentIds);
-      await settle(shard, patchedEntries, JSON.stringify(patchedEntries) !== JSON.stringify(entries));
+      if (scanFiles.has(target.file) && target.entries.size === 0 && target.removalEntries.size === 0) {
+        scannedShards += 1;
+      }
+      const entries = await readListedShard(target.file);
+      const patched = replaceDocumentOccurrences(entries, target.entries, filterIds, removeIds);
+      tally(patched.removed);
+      const changed = target.entries.size > 0
+        ? JSON.stringify(patched.entries) !== JSON.stringify(entries)
+        : patched.filtered > 0;
+      await settle(shard, patched.entries, changed);
     } else if (!rerouted && originalFiles.includes(target.file)) {
       // An earlier split in this run replaced this shard, so route its entries against the current topology.
-      for (const reroutedTarget of buildPatchTargets([JSON.stringify([...target.entries.values()])], resources.shards).values()) {
+      const reroutedTargets = buildPatchTargets([JSON.stringify([...target.entries.values()])], resources.shards);
+      addRemovalTargets(reroutedTargets, [...target.removalEntries.values()], resources.shards);
+      for (const reroutedTarget of reroutedTargets.values()) {
         await applyTarget(reroutedTarget, true);
       }
     } else {
@@ -379,14 +505,36 @@ export async function PatchWithResult(resourcesPath: string, newShards: string[]
   resources.modifiedOn = new Date().toISOString();
   // Properties Patch doesn't model (e.g. the provider display `name`) are caller-owned and kept as-is.
   const updatedResources: ExportResources = { ...(JSON.parse(resourcesText) as Record<string, unknown>), ...resources };
-  await writeFile(resourcesPath, serializeJson(updatedResources), "utf8");
+  if (!dryRun) {
+    await writeFile(resourcesPath, serializeJson(updatedResources), "utf8");
+  }
 
   const finalFiles = new Set(resources.shards.map(shard => shard.file));
   return {
     resources: updatedResources,
     writtenFiles: [...writtenFiles].filter(file => finalFiles.has(file)),
     removedFiles: [...new Set(originalFiles)].filter(file => !finalFiles.has(file)),
+    removedOccurrences: Object.fromEntries(removedOccurrences),
+    keptDocumentIds,
+    scannedShards,
   };
+}
+
+/**
+ * Removes the given documents' occurrences without adding any: `PatchWithResult` with no incoming
+ * entries. Route with `removalShards` (the removed documents' own verse entries); IDs without them
+ * go in `scanForDocumentIds`, which reads every listed shard.
+ */
+export async function RemoveDocumentsFromShards(resourcesPath: string, options: RemoveDocumentsOptions): Promise<PatchResult> {
+  return PatchWithResult(resourcesPath, [], {
+    bookThresholdBytes: options.bookThresholdBytes,
+    chapterThresholdBytes: options.chapterThresholdBytes,
+    ensureShardLocal: options.ensureShardLocal,
+    removeDocumentIds: options.documentIds,
+    removalShards: options.removalShards,
+    scanForDocumentIds: options.scanForDocumentIds,
+    dryRun: options.dryRun,
+  });
 }
 
 function mergeEntries(existing: VerseEntry[], incoming: VerseEntry[]): VerseEntry[] {
@@ -408,9 +556,14 @@ function mergeEntries(existing: VerseEntry[], incoming: VerseEntry[]): VerseEntr
  * without reading any shard content. Lets callers backed by remote storage fetch only those specific
  * files (new or existing) instead of every shard resources.json currently lists.
  */
-export async function resolvePatchShardFiles(resourcesPath: string, newShards: string[]): Promise<string[]> {
+export async function resolvePatchShardFiles(
+  resourcesPath: string,
+  newShards: string[],
+  options: { removalShards?: string[] } = {},
+): Promise<string[]> {
   const resources = parseResources(await readFile(resourcesPath, "utf8"));
   const incoming = buildPatchTargets(newShards, resources.shards);
+  addRemovalTargets(incoming, parseVerseEntryShards(options.removalShards ?? [], "removalShards"), resources.shards);
   return [...incoming.keys()];
 }
 
@@ -500,11 +653,51 @@ function parseDocuments(content: string): ExportDocumentsFile {
 }
 
 async function readShard(path: string): Promise<VerseEntry[]> {
-  const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+  return parseShard(await readFile(path, "utf8"), path);
+}
+
+function parseShard(content: string, label: string): VerseEntry[] {
+  const parsed: unknown = JSON.parse(content);
   if (!Array.isArray(parsed) || !parsed.every(isVerseEntry)) {
-    throw new Error(`Shard ${path} must contain an array of verse entries`);
+    throw new Error(`Shard ${label} must contain an array of verse entries`);
   }
   return parsed;
+}
+
+function parseVerseEntryShards(shards: string[], label: string): VerseEntry[] {
+  const entries: VerseEntry[] = [];
+  for (const shardJson of shards) {
+    const parsed: unknown = JSON.parse(shardJson);
+    if (!Array.isArray(parsed) || !parsed.every(isVerseEntry)) {
+      throw new Error(`${label} must contain JSON arrays of verse entries`);
+    }
+    entries.push(...parsed);
+  }
+  return entries;
+}
+
+// The listed shard covering `ref`: the one with the longest matching refPrefix.
+function listedShardFor(ref: string, resources: ExportResources["shards"]): ExportResources["shards"][number] | undefined {
+  return resources
+    .filter(shard => ref === shard.refPrefix || ref.startsWith(`${shard.refPrefix}.`))
+    .sort((left, right) => right.refPrefix.length - left.refPrefix.length)[0];
+}
+
+// Routes removed documents' entries to the listed shards that may hold their occurrences. Unlike
+// additions, a ref with no listed shard has nothing to remove, so it never creates a target.
+function addRemovalTargets(targets: Map<string, PatchTarget>, removalEntries: VerseEntry[], resources: ExportResources["shards"]): void {
+  for (const entry of removalEntries) {
+    const shard = listedShardFor(entry.ref, resources);
+    if (!shard) {
+      continue;
+    }
+    let target = targets.get(shard.file);
+    if (!target) {
+      target = { file: shard.file, scope: shard.scope, refPrefix: shard.refPrefix, entries: new Map(), removalEntries: new Map() };
+      targets.set(shard.file, target);
+    }
+    target.removalEntries.set(`${entry.ref}|${entry.raw}`, { ref: entry.ref, raw: entry.raw, occurrences: [] });
+  }
 }
 
 function buildPatchTargets(newShards: string[], resources: ExportResources["shards"]): Map<string, PatchTarget> {
@@ -533,15 +726,13 @@ function buildPatchTargets(newShards: string[], resources: ExportResources["shar
 
   const targets = new Map<string, PatchTarget>();
   for (const entry of incomingByReference.values()) {
-    const matchingShard = resources
-      .filter(shard => entry.ref === shard.refPrefix || entry.ref.startsWith(`${shard.refPrefix}.`))
-      .sort((left, right) => right.refPrefix.length - left.refPrefix.length)[0];
-    const destination = matchingShard ?? newShardDestination(entry.ref, resources);
+    const destination = listedShardFor(entry.ref, resources) ?? newShardDestination(entry.ref, resources);
     const target = targets.get(destination.file) ?? {
       file: destination.file,
       scope: destination.scope,
       refPrefix: destination.refPrefix,
       entries: new Map<string, VerseEntry>(),
+      removalEntries: new Map<string, VerseEntry>(),
     };
     target.entries.set(`${entry.ref}|${entry.raw}`, entry);
     targets.set(destination.file, target);
@@ -564,16 +755,53 @@ function newShardDestination(ref: string, resources: ExportResources["shards"]):
   return { file: `${book}.json`, scope: "book", refPrefix: book };
 }
 
+// Drops occurrences tagged with `removeIds` (and entries left empty), counting them per ID.
+function removeOccurrences(entries: VerseEntry[], removeIds: Set<string>): { entries: VerseEntry[]; removed: Map<string, number> } {
+  const removed = new Map<string, number>();
+  if (removeIds.size === 0) {
+    return { entries, removed };
+  }
+  const kept: VerseEntry[] = [];
+  for (const entry of entries) {
+    const occurrences = entry.occurrences.filter(occurrence => {
+      if (!removeIds.has(occurrence.documentId)) {
+        return true;
+      }
+      removed.set(occurrence.documentId, (removed.get(occurrence.documentId) ?? 0) + 1);
+      return false;
+    });
+    if (occurrences.length > 0) {
+      kept.push(occurrences.length === entry.occurrences.length ? entry : { ...entry, occurrences });
+    }
+  }
+  return { entries: kept, removed };
+}
+
+// Whole-shard filter: every occurrence tagged with one of `documentIds` goes, whatever its raw spelling,
+// then the incoming entries are added. `filtered` counts every dropped occurrence; `removed` counts only
+// those tagged with `removeIds`, per ID.
 function replaceDocumentOccurrences(
   existingEntries: VerseEntry[],
   incomingEntries: Map<string, VerseEntry> | undefined,
   documentIds: Set<string>,
-): VerseEntry[] {
+  removeIds: Set<string> = new Set(),
+): { entries: VerseEntry[]; filtered: number; removed: Map<string, number> } {
   const result = new Map<string, VerseEntry>();
+  const removed = new Map<string, number>();
+  let filtered = 0;
 
   for (const entry of existingEntries) {
     const key = `${entry.ref}|${entry.raw}`;
-    const occurrences = entry.occurrences.filter(occurrence => !documentIds.has(occurrence.documentId));
+    const occurrences = entry.occurrences.filter(occurrence => {
+      if (!documentIds.has(occurrence.documentId)) {
+        return true;
+      }
+      filtered += 1;
+      if (removeIds.has(occurrence.documentId)) {
+        removed.set(occurrence.documentId, (removed.get(occurrence.documentId) ?? 0) + 1);
+      }
+      return false;
+    });
     const incoming = incomingEntries?.get(key);
     if (incoming) {
       occurrences.push(...incoming.occurrences);
@@ -590,7 +818,7 @@ function replaceDocumentOccurrences(
     }
   }
 
-  return [...result.values()];
+  return { entries: [...result.values()], filtered, removed };
 }
 
 function deduplicateOccurrences(occurrences: Occurrence[]): Occurrence[] {

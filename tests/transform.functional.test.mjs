@@ -785,6 +785,9 @@ test("PatchWithResult merges a split piece into an already-listed shard, fetchin
       bookThresholdBytes: 100,
       chapterThresholdBytes: 10000,
       ensureShardLocal: async (file) => {
+        if (await fileExists(join(outputDir, "references", file))) {
+          return;
+        }
         fetched.push(file);
         await copyFile(join(remoteDir, file), join(outputDir, "references", file));
       },

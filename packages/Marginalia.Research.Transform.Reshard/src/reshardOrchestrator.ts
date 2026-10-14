@@ -1,5 +1,5 @@
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
   PatchWithResult,
   exportAdaptiveShards,
@@ -27,6 +27,26 @@ export interface PatchFromTemplateOptions extends PatchOptions {
   resourcesPath: string;
   verseEntryPathTemplate: string;
   documentIds?: string[];
+}
+
+export interface RemovalShardsFromTemplateOptions {
+  resourcesPath: string;
+  verseEntryPathTemplate: string;
+  /** Hashes (or IDs the template resolves) of removed documents; they need not be in documents.json. */
+  documentIds: string[];
+}
+
+export interface RemovalShards {
+  /** The removed documents' verse entries, one JSON array per verse file, for routing only. */
+  shards: string[];
+  /** IDs with no verse file at all (e.g. an already-purged package). */
+  missingDocumentIds: string[];
+}
+
+export interface RemoveDocumentsFromTemplateOptions extends Omit<PatchOptions, "removeDocumentIds" | "removalShards"> {
+  resourcesPath: string;
+  verseEntryPathTemplate: string;
+  documentIds: string[];
 }
 
 export async function Reshard(resourcesPath: string, options: ReshardOptions): Promise<ExportResources> {
@@ -115,13 +135,66 @@ export async function PatchFromTemplate(options: PatchFromTemplateOptions): Prom
   return (await PatchFromTemplateWithResult(options)).resources;
 }
 
+/**
+ * Patches in the requested documents' verse files and, in the same pass, removes
+ * `removeDocumentIds`' occurrences. Removal is routed by the removed documents' own verse files
+ * (resolved through the same template, so they need not be in documents.json); an ID with none is
+ * found by scanning every listed shard.
+ */
 export async function PatchFromTemplateWithResult(options: PatchFromTemplateOptions): Promise<PatchResult> {
   const newShards = await buildNewShardsFromTemplate(options);
+  const removal = options.removeDocumentIds && options.removeDocumentIds.length > 0
+    ? await buildRemovalShardsFromTemplate({
+      resourcesPath: options.resourcesPath,
+      verseEntryPathTemplate: options.verseEntryPathTemplate,
+      documentIds: options.removeDocumentIds,
+    })
+    : { shards: [], missingDocumentIds: [] };
   return PatchWithResult(options.resourcesPath, newShards, {
     bookThresholdBytes: options.bookThresholdBytes,
     chapterThresholdBytes: options.chapterThresholdBytes,
     ensureShardLocal: options.ensureShardLocal,
+    removeDocumentIds: options.removeDocumentIds,
+    removalShards: [...(options.removalShards ?? []), ...removal.shards],
+    scanForDocumentIds: [...new Set([...(options.scanForDocumentIds ?? []), ...removal.missingDocumentIds])],
+    dryRun: options.dryRun,
   });
+}
+
+/** Removal-only `PatchFromTemplateWithResult`: strips the documents' occurrences and adds nothing. */
+export async function RemoveDocumentsFromTemplate(options: RemoveDocumentsFromTemplateOptions): Promise<PatchResult> {
+  const { documentIds, ...rest } = options;
+  return PatchFromTemplateWithResult({ ...rest, documentIds: [], removeDocumentIds: documentIds });
+}
+
+/**
+ * Loads removed documents' verse files through the path template for routing their removal. Each ID
+ * stands in as both documentId and hash, so the template resolves without a documents.json entry.
+ */
+export async function buildRemovalShardsFromTemplate(options: RemovalShardsFromTemplateOptions): Promise<RemovalShards> {
+  const shards: string[] = [];
+  const missingDocumentIds: string[] = [];
+  const readPaths = new Set<string>();
+  for (const id of [...new Set(options.documentIds.map(value => String(value).trim()).filter(Boolean))]) {
+    const document: ReshardDocument = { documentId: id, title: id, tags: [], hash: id };
+    let found = false;
+    for await (const { path, entries } of readTemplatePages(options.verseEntryPathTemplate, options.resourcesPath, document)) {
+      if (readPaths.has(path)) {
+        found = true;
+        continue;
+      }
+      readPaths.add(path);
+      if (!entries) {
+        continue;
+      }
+      found = true;
+      shards.push(JSON.stringify(entries));
+    }
+    if (!found) {
+      missingDocumentIds.push(id);
+    }
+  }
+  return { shards, missingDocumentIds };
 }
 
 async function runReshard(
@@ -153,39 +226,50 @@ async function runReshard(
       }
     }
 
-    for await (const entry of entries) {
-      const reference = parseReference(entry.ref);
-      for (const occurrence of entry.occurrences) {
-        const document = knownDocuments.get(occurrence.documentId);
-        if (!document) {
-          throw new Error(`Shard entry contains unknown document ID: ${occurrence.documentId}`);
-        }
+    // Autocommitting each row costs a disk sync per insert (minutes for a large library).
+    database.exec("BEGIN;");
+    try {
+      for await (const entry of entries) {
+        const reference = parseReference(entry.ref);
+        for (const occurrence of entry.occurrences) {
+          const document = knownDocuments.get(occurrence.documentId);
+          if (!document) {
+            throw new Error(`Shard entry contains unknown document ID: ${occurrence.documentId}`);
+          }
 
-        const pageKey = `${occurrence.documentId}\u0000${occurrence.page}`;
-        let pageId = pageIds.get(pageKey);
-        if (pageId === undefined) {
-          pageId = repository.upsertPage(
-            { documentId: occurrence.documentId, pageNumber: occurrence.page, text: "" },
-            {
-              id: document.documentId,
-              sourceType,
-              title: document.title,
-              tags: document.tags,
-              hash: document.hash,
-            },
-          );
-          pageIds.set(pageKey, pageId);
-        }
+          // Shards identify a document by its content hash, so documents sharing content (and the
+          // occurrences tagged either way) collapse to one staged document.
+          const stagedId = document.hash ?? document.documentId;
+          const pageKey = `${stagedId}\u0000${occurrence.page}`;
+          let pageId = pageIds.get(pageKey);
+          if (pageId === undefined) {
+            pageId = repository.upsertPage(
+              { documentId: stagedId, pageNumber: occurrence.page, text: "" },
+              {
+                id: stagedId,
+                sourceType,
+                title: document.title,
+                tags: document.tags,
+                hash: document.hash,
+              },
+            );
+            pageIds.set(pageKey, pageId);
+          }
 
-        repository.appendVerseHit(pageId, {
-          book: reference.book,
-          chapter: reference.chapter,
-          verse: reference.verse,
-          rawRef: entry.raw,
-          documentId: occurrence.documentId,
-          pageNumber: occurrence.page,
-        });
+          repository.appendVerseHit(pageId, {
+            book: reference.book,
+            chapter: reference.chapter,
+            verse: reference.verse,
+            rawRef: entry.raw,
+            documentId: stagedId,
+            pageNumber: occurrence.page,
+          });
+        }
       }
+      database.exec("COMMIT;");
+    } catch (error) {
+      database.exec("ROLLBACK;");
+      throw error;
     }
 
     const exportDocuments: ExportDocument[] = documentsFile.documents.map(document => ({
@@ -305,35 +389,15 @@ async function* loadTemplateEntries(
   resourcesPath: string,
   documents: ReshardDocument[],
 ): AsyncGenerator<VerseEntry> {
-  const hasPage = template.includes("{page}");
   // Documents with identical content share a hash and therefore the same verse files.
   const readPaths = new Set<string>();
 
   for (const document of documents) {
-    if (!hasPage) {
-      const path = resolveTemplatePath(template, resourcesPath, document, undefined);
-      if (readPaths.has(path)) {
-        continue;
-      }
+    for await (const { path, entries } of readTemplatePages(template, resourcesPath, document, readPaths)) {
       readPaths.add(path);
-      const entries = await readOptionalShard(path);
       if (entries) {
         yield* entries;
       }
-      continue;
-    }
-
-    for (let page = 1; ; page += 1) {
-      const path = resolveTemplatePath(template, resourcesPath, document, page);
-      if (readPaths.has(path)) {
-        continue;
-      }
-      readPaths.add(path);
-      const entries = await readOptionalShard(path);
-      if (!entries) {
-        break;
-      }
-      yield* entries;
     }
   }
 }
@@ -344,23 +408,13 @@ async function* loadTemplateShardEntries(
   documents: ReshardDocument[],
   selectedDocumentIds: Set<string> | undefined,
 ): AsyncGenerator<VerseEntry[]> {
-  const hasPage = template.includes("{page}");
   // Documents with identical content share a hash and therefore the same verse files.
   const readPaths = new Set<string>();
 
   for (const document of documents) {
-    const pages = hasPage ? pageSequence() : singlePageSequence();
-    for await (const page of pages) {
-      const path = resolveTemplatePath(template, resourcesPath, document, page);
-      if (readPaths.has(path)) {
-        continue;
-      }
+    for await (const { path, entries } of readTemplatePages(template, resourcesPath, document, readPaths)) {
       readPaths.add(path);
-      const entries = await readOptionalShard(path);
       if (!entries) {
-        if (hasPage) {
-          break;
-        }
         continue;
       }
 
@@ -374,14 +428,63 @@ async function* loadTemplateShardEntries(
   }
 }
 
-async function* pageSequence(): AsyncGenerator<number> {
-  for (let page = 1; ; page += 1) {
-    yield page;
+const PAGE_TOKEN = "\u0000page\u0000";
+
+/**
+ * A document's verse files through the template, in page order. A missing page reads as no entries
+ * (`entries` undefined) rather than ending the document: pages without text have no verse file. The
+ * pages are found by listing the file's directory; when `{page}` is part of a directory name instead,
+ * pages are read in sequence up to the first missing one. Paths in `skipPaths` are yielded unread.
+ */
+async function* readTemplatePages(
+  template: string,
+  resourcesPath: string,
+  document: ReshardDocument,
+  skipPaths?: Set<string>,
+): AsyncGenerator<{ path: string; entries: VerseEntry[] | undefined }> {
+  const read = async (path: string) => ({ path, entries: skipPaths?.has(path) ? undefined : await readOptionalShard(path) });
+  if (!template.includes("{page}")) {
+    yield await read(resolveTemplatePath(template, resourcesPath, document, undefined));
+    return;
+  }
+
+  const pattern = resolveTemplatePath(template, resourcesPath, document, PAGE_TOKEN);
+  const directory = dirname(pattern);
+  if (directory.includes(PAGE_TOKEN)) {
+    for (let page = 1; ; page += 1) {
+      const result = await read(resolveTemplatePath(template, resourcesPath, document, page));
+      if (!result.entries && !skipPaths?.has(result.path)) {
+        return;
+      }
+      yield result;
+    }
+  }
+
+  const fileName = new RegExp(`^${basename(pattern).split(PAGE_TOKEN).map(escapeRegExp).join("(\\d+)")}$`);
+  let names: string[];
+  try {
+    names = await readdir(directory);
+  } catch (error) {
+    if (isMissingFile(error)) {
+      return;
+    }
+    throw error;
+  }
+  const pages = new Set<number>();
+  for (const name of names) {
+    const match = fileName.exec(name);
+    // Every {page} in the file name must name the same page.
+    if (match && match.slice(1).every(value => value === match[1]) && Number(match[1]) > 0) {
+      pages.add(Number(match[1]));
+    }
+  }
+  for (const page of [...pages].sort((left, right) => left - right)) {
+    yield await read(resolveTemplatePath(template, resourcesPath, document, page));
   }
 }
 
-async function* singlePageSequence(): AsyncGenerator<number | undefined> {
-  yield undefined;
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 async function readOptionalShard(path: string): Promise<VerseEntry[] | undefined> {
@@ -399,7 +502,7 @@ function resolveTemplatePath(
   template: string,
   resourcesPath: string,
   document: ReshardDocument,
-  page: number | undefined,
+  page: number | string | undefined,
 ): string {
   const path = template.replace(/\{(documentId|hash)(?:\[(\d+)\.\.(\d+)\])?\}|\{page\}/g, (
     _match,
