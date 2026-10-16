@@ -1,6 +1,7 @@
 import { dedupePageHits } from "./dedupe.js";
 import { followsBookNumber, getBookAliasPattern, normalizeBookName, splitBookNumber } from "./books.js";
 import { findOcrTolerantMatches, type TextSpan } from "./ocrTolerant.js";
+import { readRomanNumeral } from "./romanNumerals.js";
 import { expandVerseSpec } from "./verseSpec.js";
 import { getChapterCount, isValidRef } from "./versification.js";
 import type { ParseCandidate, ParsedPageResult, VerseHit, VerseRef } from "./types.js";
@@ -19,6 +20,21 @@ const VERSE_ONLY_REF_PATTERN = new RegExp(
   `\\b(${SINGLE_CHAPTER_BOOK_PATTERN})\\.?\\s+(${VERSE_LIST})(?!\\d|[ \\t]*:[ \\t]*\\d)`,
   "gi",
 );
+
+// Only the first verse may be OCR look-alike glyphs (`John i. II` is 1:11); later list/range items must be digits.
+const ROMAN_VERSE_LIST = `[0-9Iil|]{1,3}(?:\\s*[-,]\\s*(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})*`;
+/**
+ * `Rev. xviii. 21, 22, 23`, `Prov. XX. 14`: older citations write the chapter as a roman numeral, separated from
+ * the verse by a period or a space (never `:`, where `ii:16` is more likely OCR of `11:16`). The verse is optional
+ * so a chapter-only citation (`Rom. iii`) is still claimed and never read by the OCR pass as `1:1`.
+ */
+const ROMAN_REF_PATTERN = new RegExp(
+  `\\b(${BOOK_PATTERN})(\\.\\s*|\\s+)([ivxlc]{1,8})(?:([ \\t]*\\.\\s*|[ \\t]+)(${ROMAN_VERSE_LIST})(?![A-Za-z0-9])|(?![A-Za-z0-9]|[ \\t]*[:;][ \\t]*[0-9Iil|]))`,
+  "gi",
+);
+// A look-alike verse must not be the pronoun `I` (`Rom. iii. I think`) or start `i.e.`.
+const GLYPH_VERSE_FOLLOWED_BY_WORD = /^(?:[ \t]*['\u2019]|[ \t]+[A-Za-z]|\.[A-Za-z])/;
+const BOOK_NUMBER_PREFIX = /^(?:[123](?:st|nd|rd)?\s*|i{1,3}\s+|(?:first|second|third)\s+)/i;
 
 /**
  * Text that must never yield a reference, because it reads as one (often only after OCR correction)
@@ -89,6 +105,49 @@ export function parseScriptureHits(candidate: ParseCandidate): ParsedPageResult 
     }
   }
 
+  for (const match of candidate.text.matchAll(ROMAN_REF_PATTERN)) {
+    const span = { start: match.index, end: match.index + match[0].length };
+    if (overlapsAny(span, exactSpans) || overlapsAny(span, blockedSpans)) {
+      continue;
+    }
+
+    const rawBook = match[1] ?? "";
+    const bookSeparator = match[2] ?? "";
+    const numeral = match[3] ?? "";
+    const chapterSeparator = match[4] ?? "";
+    const book = normalizeBookName(rawBook);
+    const chapters = readRomanNumeral(numeral);
+    if (!book || chapters.length === 0 || !isCitationBookSpelling(rawBook, bookSeparator)) {
+      continue;
+    }
+    const verses = readRomanCitationVerses(match[5] ?? "", candidate.text.slice(span.end));
+    // The pronoun `I` (`Mark I 5 times`) only counts as chapter one in full `Gen. I. 3` notation.
+    if (
+      numeral === "I" &&
+      !(bookSeparator.startsWith(".") && chapterSeparator.includes(".") && verses && !verses.corrected)
+    ) {
+      continue;
+    }
+    if (followsBookNumber(candidate.text, match.index, book, rawBook)) {
+      continue;
+    }
+    // Claimed even without a verse that exists, so the OCR pass never reads `iii` as look-alike digits `111` or `1:1`.
+    exactSpans.push(span);
+    if (!verses) {
+      continue;
+    }
+
+    // An OCR `Ix` that reads as both lx and ix is kept only when exactly one of them names an existing verse.
+    const readings = chapters
+      .map((chapter) => ({ chapter, refs: expandVerseSpec(book, chapter.value, verses.spec).filter(exists) }))
+      .filter((reading) => reading.refs.length > 0);
+    const reading = readings.length === 1 ? readings[0] : undefined;
+    if (reading) {
+      const corrected = reading.chapter.corrected || verses.corrected;
+      pushHits(reading.refs, match[0].replace(/\s+/g, " ").trim(), corrected ? "ocr-tolerant" : "exact");
+    }
+  }
+
   const referenceSpans = [...exactSpans];
   for (const match of candidate.text.matchAll(VERSE_ONLY_REF_PATTERN)) {
     const span = { start: match.index, end: match.index + match[0].length };
@@ -128,6 +187,28 @@ function findNonReferenceSpans(text: string): TextSpan[] {
   return NON_REFERENCE_PATTERNS.flatMap((pattern) =>
     [...text.matchAll(pattern)].map((match) => ({ start: match.index, end: match.index + match[0].length })),
   );
+}
+
+/** Roman-chapter citations capitalize the book, and a two-letter abbreviation needs its period (`Ps.`, not `Am`). */
+function isCitationBookSpelling(rawBook: string, bookSeparator: string): boolean {
+  const name = rawBook.replace(BOOK_NUMBER_PREFIX, "");
+  return /^[A-Z]/.test(name) && (name.replace(/\s+/g, "").length > 2 || bookSeparator.startsWith("."));
+}
+
+/** The verse spec of a roman-chapter citation, reading a look-alike first verse (`II`, `i8`) as digits. */
+function readRomanCitationVerses(verseList: string, following: string): { spec: string; corrected: boolean } | null {
+  const first = verseList.match(/^[^\s,-]+/)?.[0];
+  if (!first) {
+    return null;
+  }
+  if (/^\d+$/.test(first)) {
+    return { spec: verseList, corrected: false };
+  }
+  if (first.length === verseList.length && GLYPH_VERSE_FOLLOWED_BY_WORD.test(following)) {
+    return null;
+  }
+  const digits = first.replace(/[Iil|]/g, "1");
+  return /^[1-9]\d*$/.test(digits) ? { spec: digits + verseList.slice(first.length), corrected: true } : null;
 }
 
 function exists(ref: VerseRef): boolean {
