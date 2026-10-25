@@ -23,8 +23,16 @@ export interface ParseCandidate {
   title?: string;
 }
 
+/** Book/chapter remembered from whole-line citations and `Verse N` headings. */
+export interface VerseHeadingContext {
+  lastStandalone: { book: string; chapter: number } | null;
+  activeChapter: { book: string; chapter: number } | null;
+}
+
 export interface ParsedPageResult {
   hits: VerseHit[];
+  /** Context to pass into the next page of the same document. */
+  verseHeadingContext: VerseHeadingContext;
 }
 
 // ============================================================================

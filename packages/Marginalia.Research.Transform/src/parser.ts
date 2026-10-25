@@ -4,7 +4,7 @@ import { findOcrTolerantMatches, type TextSpan } from "./ocrTolerant.js";
 import { readRomanNumeral } from "./romanNumerals.js";
 import { expandVerseSpec } from "./verseSpec.js";
 import { getChapterCount, isValidRef } from "./versification.js";
-import type { ParseCandidate, ParsedPageResult, VerseHit, VerseRef } from "./types.js";
+import type { ParseCandidate, ParsedPageResult, VerseHit, VerseHeadingContext, VerseRef } from "./types.js";
 
 const BOOK_PATTERN = getBookAliasPattern();
 // A list item never starts a new numbered book: `Rom 3:23, 1 John 1:9` is not Romans 3:1.
@@ -35,6 +35,10 @@ const ROMAN_REF_PATTERN = new RegExp(
 // A look-alike verse must not be the pronoun `I` (`Rom. iii. I think`) or start `i.e.`.
 const GLYPH_VERSE_FOLLOWED_BY_WORD = /^(?:[ \t]*['\u2019]|[ \t]+[A-Za-z]|\.[A-Za-z])/;
 const BOOK_NUMBER_PREFIX = /^(?:[123](?:st|nd|rd)?\s*|i{1,3}\s+|(?:first|second|third)\s+)/i;
+/** Whole-line commentary heading: `Verse 3` / `Verse 3.` — not `v. 3`, `vs. 3`, or `Verses 3-5`. */
+const VERSE_HEADING_PATTERN = /^verse\s+(\d{1,3})$/i;
+const LINE_WRAP_LEADING = /^[\s"'“”‘’([{]+/u;
+const LINE_WRAP_TRAILING = /[\s"'“”‘’)\]}.,;:!?…*†‡—–]+$/u;
 
 /**
  * Text that must never yield a reference, because it reads as one (often only after OCR correction)
@@ -45,7 +49,10 @@ const NON_REFERENCE_PATTERNS: readonly RegExp[] = [
   /\bRev[.,]?\s*Bill/gi,
 ];
 
-export function parseScriptureHits(candidate: ParseCandidate): ParsedPageResult {
+export function parseScriptureHits(
+  candidate: ParseCandidate,
+  incomingContext?: VerseHeadingContext | null,
+): ParsedPageResult {
   const hits: VerseHit[] = [];
   const blockedSpans = findNonReferenceSpans(candidate.text);
   const exactSpans: TextSpan[] = [];
@@ -178,9 +185,90 @@ export function parseScriptureHits(candidate: ParseCandidate): ParsedPageResult 
     pushHits(match.refs, match.rawRef, "ocr-tolerant");
   }
 
+  const verseHeadingContext = applyVerseHeadings(candidate.text, hits, incomingContext, pushHits);
+
   return {
     hits: dedupePageHits(hits),
+    verseHeadingContext,
   };
+}
+
+function applyVerseHeadings(
+  text: string,
+  hits: readonly VerseHit[],
+  incomingContext: VerseHeadingContext | null | undefined,
+  pushHits: (refs: VerseRef[], rawRef: string, matchKind: VerseHit["matchKind"]) => void,
+): VerseHeadingContext {
+  const context = cloneVerseHeadingContext(incomingContext);
+  const exactAnchors = hits
+    .filter((hit) => hit.matchKind === "exact")
+    .map((hit) => ({
+      raw: hit.rawRef.replace(/\s+/g, " ").trim(),
+      book: hit.book,
+      chapter: hit.chapter,
+    }));
+
+  for (const line of text.split(/\r?\n/)) {
+    const core = unwrapCitationLine(line);
+    if (!core) {
+      continue;
+    }
+
+    const heading = core.match(VERSE_HEADING_PATTERN);
+    if (heading) {
+      const verse = Number.parseInt(heading[1] ?? "", 10);
+      const chapterContext = context.activeChapter ?? context.lastStandalone;
+      if (
+        chapterContext &&
+        Number.isInteger(verse) &&
+        verse > 0 &&
+        isValidRef(chapterContext.book, chapterContext.chapter, verse)
+      ) {
+        pushHits(
+          [{ book: chapterContext.book, chapter: chapterContext.chapter, verse }],
+          heading[0].replace(/\s+/g, " "),
+          "exact",
+        );
+        context.activeChapter = { book: chapterContext.book, chapter: chapterContext.chapter };
+      }
+      continue;
+    }
+
+    const anchor = exactAnchors.find((entry) => entry.raw === core);
+    if (!anchor) {
+      continue;
+    }
+
+    context.lastStandalone = { book: anchor.book, chapter: anchor.chapter };
+    if (context.activeChapter) {
+      context.activeChapter = { book: anchor.book, chapter: anchor.chapter };
+    }
+  }
+
+  return context;
+}
+
+function cloneVerseHeadingContext(
+  incoming: VerseHeadingContext | null | undefined,
+): VerseHeadingContext {
+  return {
+    lastStandalone: incoming?.lastStandalone
+      ? { book: incoming.lastStandalone.book, chapter: incoming.lastStandalone.chapter }
+      : null,
+    activeChapter: incoming?.activeChapter
+      ? { book: incoming.activeChapter.book, chapter: incoming.activeChapter.chapter }
+      : null,
+  };
+}
+
+/** Strip wrapping punctuation/quotes so `Galatians 6:3.` and `(Verse 3)` still count as whole-line forms. */
+function unwrapCitationLine(line: string): string {
+  return line
+    .trim()
+    .replace(LINE_WRAP_LEADING, "")
+    .replace(LINE_WRAP_TRAILING, "")
+    .replace(/[ \t]+/g, " ")
+    .trim();
 }
 
 function findNonReferenceSpans(text: string): TextSpan[] {

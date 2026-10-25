@@ -59,3 +59,46 @@ test("PaperlessTransformOrchestrator transforms only Paperless pages", async () 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("PaperlessTransformOrchestrator carries Verse heading context across pages of one document and resets for the next", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "marginalia-transform-verse-headings-"));
+  const dbPath = join(dir, "research.db");
+
+  try {
+    const db = openResearchDatabase(dbPath);
+    const repository = new SqliteResearchRepository(db);
+
+    repository.upsertPage(
+      { documentId: "gal-notes", pageNumber: 121, text: "Galatians 6:3\nVerse 3" },
+      { id: "gal-notes", sourceType: PAPERLESS_SOURCE_TYPE, title: "Galatians" },
+    );
+    repository.upsertPage(
+      { documentId: "gal-notes", pageNumber: 122, text: "Verse 3 refers to those.\nVerse 4" },
+      { id: "gal-notes", sourceType: PAPERLESS_SOURCE_TYPE, title: "Galatians" },
+    );
+    repository.upsertPage(
+      { documentId: "eph-notes", pageNumber: 1, text: "Verse 1" },
+      { id: "eph-notes", sourceType: PAPERLESS_SOURCE_TYPE, title: "Ephesians" },
+    );
+
+    const orchestrator = new PaperlessTransformOrchestrator();
+    const result = await orchestrator.run(repository, { includeChapters: false });
+
+    assert.equal(result.transformedPages, 3);
+
+    const hits = repository.listVerseHits(PAPERLESS_SOURCE_TYPE);
+    const headingHits = hits.filter((hit) => /^verse\s+\d+$/i.test(hit.rawRef));
+
+    assert.deepEqual(
+      headingHits.map((hit) => [hit.documentId, hit.pageNumber, `${hit.book}.${hit.chapter}.${hit.verse}`, hit.rawRef]),
+      [
+        ["gal-notes", 121, "GAL.6.3", "Verse 3"],
+        ["gal-notes", 122, "GAL.6.4", "Verse 4"],
+      ],
+    );
+
+    db.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

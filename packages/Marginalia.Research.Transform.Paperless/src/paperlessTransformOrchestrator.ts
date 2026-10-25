@@ -14,9 +14,8 @@ import {
   BoundaryPageNumberResolver,
   HeadingMatchResolver,
 } from "@marginalia/research-transform";
-import type { SqliteResearchRepository } from "@marginalia/research-transform";
+import type { SqliteResearchRepository, StoredPage, VerseHeadingContext } from "@marginalia/research-transform";
 import { PAPERLESS_SOURCE_TYPE } from "@marginalia/research-load-paperless";
-import type { StoredPage } from "@marginalia/research-transform";
 
 export interface PaperlessTransformOrchestratorOptions {
   tocPageScanLimit?: number;
@@ -83,12 +82,24 @@ export class PaperlessTransformOrchestrator {
 
     options?.onPhase?.("verses", 0, pages.length);
 
+    let verseHeadingContext: VerseHeadingContext | undefined;
+    let headingDocumentId: string | undefined;
+
     for (const page of pages) {
-      const parsed = parseScriptureHits({
-        text: page.text,
-        documentId: page.documentId,
-        pageNumber: page.pageNumber,
-      });
+      if (page.documentId !== headingDocumentId) {
+        verseHeadingContext = undefined;
+        headingDocumentId = page.documentId;
+      }
+
+      const parsed = parseScriptureHits(
+        {
+          text: page.text,
+          documentId: page.documentId,
+          pageNumber: page.pageNumber,
+        },
+        verseHeadingContext,
+      );
+      verseHeadingContext = parsed.verseHeadingContext;
       repository.replaceVerseHitsForPage(page.id, parsed.hits);
       processed += 1;
       options?.onPage?.(processed, pages.length);
