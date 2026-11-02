@@ -17,6 +17,7 @@ on:
           - '@marginalia/research-extract-paperless'
           - '@marginalia/research-transform'
           - '@marginalia/research-transform-paperless'
+          - '@marginalia/research-transform-reshard'
           - '@marginalia/paperless-exporter-cli'
       dry_run:
         description: Run npm publish in dry-run mode
@@ -73,6 +74,7 @@ jobs:
             publish_workspace "@marginalia/research-extract-paperless"
             publish_workspace "@marginalia/research-transform"
             publish_workspace "@marginalia/research-transform-paperless"
+            publish_workspace "@marginalia/research-transform-reshard"
             publish_workspace "@marginalia/paperless-exporter-cli"
           else
             publish_workspace "$SELECTED_WORKSPACE"
