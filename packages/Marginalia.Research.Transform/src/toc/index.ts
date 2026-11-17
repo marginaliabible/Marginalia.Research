@@ -20,6 +20,11 @@ export {
   computeFinalConfidence,
   scoreToReason,
 } from './tocPolicy.js';
+export {
+  isMultiColumnTocLine,
+  isMultiColumnTocPage,
+  titleLooksLikeMergedColumns,
+} from './multiColumnToc.js';
 
 // Detector implementations
 export { KeywordDensityDetector } from './detectors/index.js';
@@ -40,3 +45,12 @@ export { TwoUpLayoutResolver } from './resolvers/index.js';
 
 // Orchestrator
 export { TocChapterOrchestrator } from './orchestrator.js';
+
+// File-/map-backed runner (Paperless + MarkupServer)
+export {
+  createDefaultTocOrchestrator,
+  runTocFromPageTexts,
+  runTocFromPageTextsDetailed,
+  type DocumentChapter,
+  type RunTocFromPageTextsOptions,
+} from './runTocFromPageTexts.js';

@@ -13,6 +13,7 @@ import { PageResolverRegistry } from './resolverPlugin.js';
 import type { PageResolver } from './resolverPlugin.js';
 import type { TocPolicy } from './tocPolicy.js';
 import { computeFinalConfidence } from './tocPolicy.js';
+import { isMultiColumnTocPage, titleLooksLikeMergedColumns } from './multiColumnToc.js';
 
 /**
  * TocChapterOrchestrator coordinates the multi-phase pipeline:
@@ -113,6 +114,13 @@ export class TocChapterOrchestrator {
   ): ChapterForExport[] | null {
     // Phase 2: Extraction
     const tocCandidate = detection.page;
+
+    // Two-column contents pages flatten as "title page title page" and yield
+    // merged garbage titles. Skip rather than publish unusable chapters.
+    if (isMultiColumnTocPage(tocCandidate.text)) {
+      return null;
+    }
+
     const allExtractions = this.extractorRegistry.extractAll(tocCandidate);
     const bestExtraction = this.selectBestExtraction(allExtractions);
 
@@ -242,6 +250,7 @@ export class TocChapterOrchestrator {
   private isPlausibleChapterTitle(title: string): boolean {
     const value = title.trim();
     if (!value) return false;
+    if (titleLooksLikeMergedColumns(value)) return false;
     if (value.length < 3 || value.length > 140) return false;
 
     const alnum = (value.match(/[a-z0-9]/gi) ?? []).length;

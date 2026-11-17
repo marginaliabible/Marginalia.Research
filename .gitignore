@@ -4,4 +4,5 @@ dist/
 *.db-wal
 *.db-shm
 /work
+/tmp-fixtures
 apps/paperless-exporter-cli/output

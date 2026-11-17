@@ -1,5 +1,6 @@
 import type { TocExtractor } from '../extractorPlugin.js';
 import type { TocCandidate, TocEntry, TocExtractionResult } from '../../types.js';
+import { isMultiColumnTocLine, titleLooksLikeMergedColumns } from '../multiColumnToc.js';
 
 /**
  * NumberedPrefixExtractor handles TOC entries that start with numbering and end with a page number.
@@ -68,6 +69,10 @@ export class NumberedPrefixExtractor implements TocExtractor {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      if (isMultiColumnTocLine(line)) {
+        continue;
+      }
+
       const match = line.match(this.numberedPattern);
 
       if (!match) continue;
@@ -84,6 +89,9 @@ export class NumberedPrefixExtractor implements TocExtractor {
 
       // Clean up title: remove any remaining markers
       const title = this.cleanTitle(titleRaw);
+      if (titleLooksLikeMergedColumns(title)) {
+        continue;
+      }
 
       entries.push({
         title,

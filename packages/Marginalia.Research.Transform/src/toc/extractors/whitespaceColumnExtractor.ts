@@ -1,5 +1,6 @@
 import type { TocExtractor } from '../extractorPlugin.js';
 import type { TocCandidate, TocEntry, TocExtractionResult } from '../../types.js';
+import { isMultiColumnTocLine, titleLooksLikeMergedColumns } from '../multiColumnToc.js';
 
 /**
  * WhitespaceColumnExtractor handles TOC entries separated by multiple spaces/tabs.
@@ -30,6 +31,10 @@ export class WhitespaceColumnExtractor implements TocExtractor {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      if (isMultiColumnTocLine(line)) {
+        continue;
+      }
+
       const match = line.match(this.whitespaceColumnPattern);
 
       if (!match) continue;
@@ -51,6 +56,9 @@ export class WhitespaceColumnExtractor implements TocExtractor {
 
       // Clean up title: remove chapter/section numbering prefixes
       const title = this.cleanTitle(titleRaw);
+      if (titleLooksLikeMergedColumns(title)) {
+        continue;
+      }
 
       entries.push({
         title,
