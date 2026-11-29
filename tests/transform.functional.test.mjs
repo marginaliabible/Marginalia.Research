@@ -33,6 +33,43 @@ test("parseScriptureHits expands verse ranges and preserves page attribution", (
   }
 });
 
+test("parseScriptureHits expands en-dash and em-dash ranges", () => {
+  const refsOf = (text) =>
+    parseScriptureHits({ text, documentId: "doc-dash", pageNumber: 1 }).hits.map(
+      (hit) => `${hit.book}.${hit.chapter}.${hit.verse}`,
+    );
+
+  assert.deepEqual(refsOf("Romans 8:37–39"), ["ROM.8.37", "ROM.8.38", "ROM.8.39"]);
+  assert.deepEqual(refsOf("Romans 8:37—39"), ["ROM.8.37", "ROM.8.38", "ROM.8.39"]);
+});
+
+test("parseScriptureHits expands a lost-dash space pair like extract artifacts", () => {
+  const result = parseScriptureHits({
+    text: "nothing can separate us from the love of God (Romans 8:37 39)! Chapters 9—11",
+    documentId: "doc-lost-dash",
+    pageNumber: 5,
+  });
+
+  assert.deepEqual(
+    result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`),
+    ["ROM.8.37", "ROM.8.38", "ROM.8.39"],
+  );
+  assert.equal(result.hits[0]?.rawRef, "Romans 8:37 39");
+});
+
+test("parseScriptureHits does not pull a following heading colon into the verse list", () => {
+  const result = parseScriptureHits({
+    text: "Romans 12:1: I beseech you therefore, brethren",
+    documentId: "doc-heading",
+    pageNumber: 5,
+  });
+
+  assert.deepEqual(
+    result.hits.map((hit) => `${hit.book}.${hit.chapter}.${hit.verse}`),
+    ["ROM.12.1"],
+  );
+});
+
 test("parseScriptureHits collapses duplicate references on one page", () => {
   const result = parseScriptureHits({
     text: "Romans 10:9 appears twice here: Romans 10:9.",

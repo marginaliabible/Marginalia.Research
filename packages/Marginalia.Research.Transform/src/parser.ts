@@ -2,13 +2,16 @@ import { dedupePageHits } from "./dedupe.js";
 import { followsBookNumber, getBookAliasPattern, normalizeBookName, splitBookNumber } from "./books.js";
 import { findOcrTolerantMatches, type TextSpan } from "./ocrTolerant.js";
 import { readRomanNumeral } from "./romanNumerals.js";
-import { expandVerseSpec } from "./verseSpec.js";
+import { coerceVerseSpec, dropTrailingSpaceVerse, expandVerseSpec } from "./verseSpec.js";
 import { getChapterCount, isValidRef } from "./versification.js";
 import type { ParseCandidate, ParsedPageResult, VerseHit, VerseHeadingContext, VerseRef } from "./types.js";
 
 const BOOK_PATTERN = getBookAliasPattern();
+// Dash class includes en/em dashes. After the first verse: either hyphen/comma continuations, or one
+// whitespace-separated verse when extraction dropped the dash (`Romans 8:37 39`). Not both.
+const VERSE_CONTINUATION = `(?:(?:\\s*[-–—,]\\s*(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})+|\\s+(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})?`;
 // A list item never starts a new numbered book: `Rom 3:23, 1 John 1:9` is not Romans 3:1.
-const VERSE_LIST = `\\d{1,3}(?:\\s*[-,]\\s*(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})*`;
+const VERSE_LIST = `\\d{1,3}${VERSE_CONTINUATION}`;
 const REF_PATTERN = new RegExp(`\\b(${BOOK_PATTERN})\\.?\\s+(\\d{1,3}):(${VERSE_LIST})`, "gi");
 
 // Two-letter aliases (`pm`, `ju`, `ob`) are too common in prose to stand before a bare number.
@@ -22,7 +25,7 @@ const VERSE_ONLY_REF_PATTERN = new RegExp(
 );
 
 // Only the first verse may be OCR look-alike glyphs (`John i. II` is 1:11); later list/range items must be digits.
-const ROMAN_VERSE_LIST = `[0-9Iil|]{1,3}(?:\\s*[-,]\\s*(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})*`;
+const ROMAN_VERSE_LIST = `[0-9Iil|]{1,3}${VERSE_CONTINUATION}`;
 /**
  * `Rev. xviii. 21, 22, 23`, `Prov. XX. 14`: older citations write the chapter as a roman numeral, separated from
  * the verse by a period or a space (never `:`, where `ii:16` is more likely OCR of `11:16`). The verse is optional
@@ -71,7 +74,10 @@ export function parseScriptureHits(
   };
 
   for (const match of candidate.text.matchAll(REF_PATTERN)) {
-    const span = { start: match.index, end: match.index + match[0].length };
+    const chapterRaw = match[2] ?? "";
+    const coerced = coerceVerseSpec(match[3] ?? "");
+    const matchedText = coerced.dropTrailingSpaceVerse ? dropTrailingSpaceVerse(match[0]) : match[0];
+    const span = { start: match.index, end: match.index + matchedText.length };
     if (overlapsAny(span, blockedSpans)) {
       continue;
     }
@@ -83,8 +89,6 @@ export function parseScriptureHits(
     }
     exactSpans.push(span);
 
-    const chapterRaw = match[2] ?? "";
-    const verseSpec = match[3] ?? "";
     const chapter = Number.parseInt(chapterRaw, 10);
 
     if (!Number.isInteger(chapter) || chapter <= 0) {
@@ -95,9 +99,10 @@ export function parseScriptureHits(
       continue;
     }
 
-    const refs = expandVerseSpec(book, chapter, verseSpec).filter(exists);
+    const raw = matchedText.replace(/\s+/g, " ").trim();
+    const refs = expandVerseSpec(book, chapter, coerced.verseSpec).filter(exists);
     if (refs.length > 0) {
-      pushHits(refs, match[0].replace(/\s+/g, " ").trim(), "exact");
+      pushHits(refs, raw, "exact");
       continue;
     }
 
@@ -105,8 +110,8 @@ export function parseScriptureHits(
     const unnumbered = splitBookNumber(rawBook);
     if (unnumbered) {
       pushHits(
-        expandVerseSpec(unnumbered.book, chapter, verseSpec).filter(exists),
-        match[0].slice(unnumbered.offset).replace(/\s+/g, " ").trim(),
+        expandVerseSpec(unnumbered.book, chapter, coerced.verseSpec).filter(exists),
+        matchedText.slice(unnumbered.offset).replace(/\s+/g, " ").trim(),
         "exact",
       );
     }
@@ -157,19 +162,20 @@ export function parseScriptureHits(
 
   const referenceSpans = [...exactSpans];
   for (const match of candidate.text.matchAll(VERSE_ONLY_REF_PATTERN)) {
-    const span = { start: match.index, end: match.index + match[0].length };
+    const coerced = coerceVerseSpec(match[2] ?? "");
+    const matchedText = coerced.dropTrailingSpaceVerse ? dropTrailingSpaceVerse(match[0]) : match[0];
+    const span = { start: match.index, end: match.index + matchedText.length };
     if (overlapsAny(span, referenceSpans) || overlapsAny(span, blockedSpans)) {
       continue;
     }
 
     const rawBook = match[1] ?? "";
-    const verseSpec = match[2] ?? "";
     const book = normalizeBookName(rawBook);
     // A number the book's one chapter can hold (`Jude 1`) names the chapter, and shards have no chapter-only refs.
-    if (!book || Number.parseInt(verseSpec, 10) <= getChapterCount(book)) {
+    if (!book || Number.parseInt(coerced.verseSpec, 10) <= getChapterCount(book)) {
       continue;
     }
-    const refs = expandVerseSpec(book, 1, verseSpec).filter(exists);
+    const refs = expandVerseSpec(book, 1, coerced.verseSpec).filter(exists);
     if (refs.length === 0) {
       continue;
     }
@@ -178,7 +184,7 @@ export function parseScriptureHits(
     }
     exactSpans.push(span);
 
-    pushHits(refs, match[0].replace(/\s+/g, " ").trim(), "exact");
+    pushHits(refs, matchedText.replace(/\s+/g, " ").trim(), "exact");
   }
 
   for (const match of findOcrTolerantMatches(candidate.text, [...exactSpans, ...blockedSpans])) {

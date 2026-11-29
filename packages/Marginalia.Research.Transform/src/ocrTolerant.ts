@@ -47,8 +47,9 @@ const DIGIT_GLYPHS: Record<string, string> = {
 
 const GLYPH = "[0-9SsOoIil|ZB]";
 // Only the chapter and first verse may contain look-alike glyphs; later list/range items must be real digits.
+// Trailing list: hyphen/comma continuations (incl. en/em dash), or one lost-dash space pair — not both.
 const CHAPTER_VERSE_PATTERN = new RegExp(
-  `(${GLYPH}{1,7})(?:\\s*([:;.])\\s*(${GLYPH}{1,3}))?((?:\\s*[-,]\\s*\\d{1,3})*)(?![A-Za-z0-9])`,
+  `(${GLYPH}{1,7})(?:\\s*([:;.])\\s*(${GLYPH}{1,3}))?((?:(?:\\s*[-–—,]\\s*\\d{1,3})+|\\s+\\d{1,3})?)(?![A-Za-z0-9])`,
   "y",
 );
 // `Isaiah 55. I remember`, `Romans 3. I’ll`: a sentence-ending period then the pronoun `I`, not verse 1.
@@ -317,7 +318,8 @@ function readCandidates(
       continue;
     }
 
-    const refs = expandVerseSpec(resolved.book, reading.chapter, `${reading.verse}${reading.rest.replace(/\s+/g, "")}`);
+    // Keep whitespace so a lost-dash pair (`37 39`) reaches expandVerseSpec; commas/dashes still trim in segments.
+    const refs = expandVerseSpec(resolved.book, reading.chapter, `${reading.verse}${reading.rest}`);
     if (refs.length === 0 || !refs.every((ref) => isValidRef(ref.book, ref.chapter, ref.verse))) {
       continue;
     }
