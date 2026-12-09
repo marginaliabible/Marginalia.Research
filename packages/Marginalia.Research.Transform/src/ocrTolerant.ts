@@ -41,11 +41,12 @@ const DIGIT_GLYPHS: Record<string, string> = {
   l: "1",
   "|": "1",
   i: "1",
+  "!": "1",
   Z: "2",
   B: "8",
 };
 
-const GLYPH = "[0-9SsOoIil|ZB]";
+const GLYPH = "[0-9SsOoIil|!ZB]";
 // Only the chapter and first verse may contain look-alike glyphs; later list/range items must be real digits.
 // Trailing list: hyphen/comma continuations (incl. en/em dash), or one lost-dash space pair — not both.
 const CHAPTER_VERSE_PATTERN = new RegExp(

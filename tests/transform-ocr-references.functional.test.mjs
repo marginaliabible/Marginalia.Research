@@ -86,6 +86,16 @@ test("OCR-tolerant pass rejects look-alikes that are not scripture references", 
   assert.deepEqual(refsOf(parse("the ground is soil")), []);
 });
 
+test("OCR digit map treats ! as 1 in chapter:verse ranges", () => {
+  const result = parse("Ephesians 6:!3—20 lists the equipment");
+  assert.deepEqual(
+    refsOf(result),
+    ["EPH.6.13", "EPH.6.14", "EPH.6.15", "EPH.6.16", "EPH.6.17", "EPH.6.18", "EPH.6.19", "EPH.6.20"],
+  );
+  assert.equal(hitFor(result, "EPH.6.13")?.matchKind, "ocr-tolerant");
+  assert.equal(hitFor(result, "EPH.6.13")?.rawRef, "Ephesians 6:!3—20");
+});
+
 test("Rev. Bill bylines never produce a reference", () => {
   for (const text of [
     "Rev. Bill Greene",

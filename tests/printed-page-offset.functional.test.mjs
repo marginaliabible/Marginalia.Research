@@ -37,7 +37,7 @@ test("extractBoundaryFolios reads header and footer folio forms", () => {
   assert.deepEqual(extractBoundaryFolios("Body text here.\n\np. 18\n", 20), [18]);
   assert.deepEqual(extractBoundaryFolios("Title / 22\nBody.\n", 25), [22]);
   assert.deepEqual(
-    extractBoundaryFolios("Body.\n\nThe Way Magazine/ May-June 1994 17\n", 17),
+    extractBoundaryFolios("Body.\n\nQuarterly Review/ May-June 1994 17\n", 17),
     [17],
   );
   // Verso/recto running headers (folio alternates left ↔ right)
@@ -46,7 +46,7 @@ test("extractBoundaryFolios reads header and footer folio forms", () => {
   // Outside ±20 of pdf page → ignored (including years in magazine footers)
   assert.deepEqual(extractBoundaryFolios("1\nBody.\n", 50), []);
   assert.deepEqual(
-    extractBoundaryFolios("The Way Magazine/ May-June 1994 17\n", 17).includes(1994),
+    extractBoundaryFolios("Quarterly Review/ May-June 1994 17\n", 17).includes(1994),
     false,
   );
 });
@@ -68,7 +68,7 @@ test("detects offset when folios appear only on every other page", () => {
   assert.equal(result.offset, 13);
 });
 
-test("detects Way Magazine odd-page footers with even-page gaps", () => {
+test("detects magazine odd-page footers with even-page gaps", () => {
   const pages = new Map();
   for (let pdfPage = 10; pdfPage <= 25; pdfPage += 1) {
     if (pdfPage % 2 === 0) {
@@ -77,7 +77,7 @@ test("detects Way Magazine odd-page footers with even-page gaps", () => {
     }
     pages.set(
       pdfPage,
-      `Article body on printed page ${pdfPage}.\n\nThe Way Magazine/ May-June 1994 ${pdfPage}\n`,
+      `Article body on printed page ${pdfPage}.\n\nQuarterly Review/ May-June 1994 ${pdfPage}\n`,
     );
   }
   const result = detectPrintedPageOffset(pages, { minSupport: 5, maxGap: 2 });

@@ -43,11 +43,27 @@ export function dropTrailingSpaceVerse(matched: string): string {
 }
 
 /**
- * Expand a verse list (`1-3`, `9, 10`, en/em dashes, or a lost-dash pair `37 39`) into refs.
+ * Prose style: `Genesis 1:1 and 2` / `Isaiah 5:20 and 21` / `Genesis 1:1 and 1:2`.
+ * Same-chapter `and` continuations become comma list items; cross-chapter `and C:V` is dropped.
+ */
+export function normalizeAndContinuations(verseSpec: string, chapter: number): string {
+  return verseSpec
+    .replace(/\s+and\s+(\d{1,3}):(\d{1,3})\b/gi, (_match, chapterRaw: string, verseRaw: string) => {
+      const andChapter = Number.parseInt(chapterRaw, 10);
+      return andChapter === chapter ? `, ${verseRaw}` : "";
+    })
+    .replace(/\s+and\s+(\d{1,3})\b/gi, ", $1");
+}
+
+/**
+ * Expand a verse list (`1-3`, `9, 10`, en/em dashes, `1 and 2`, or a lost-dash pair `37 39`) into refs.
  */
 export function expandVerseSpec(book: string, chapter: number, verseSpec: string): VerseRef[] {
   const output: VerseRef[] = [];
-  const coerced = coerceVerseSpec(verseSpec).verseSpec.replace(/[–—]/g, "-");
+  const coerced = normalizeAndContinuations(
+    coerceVerseSpec(verseSpec).verseSpec.replace(/[–—]/g, "-"),
+    chapter,
+  );
   const segments = coerced.split(",").map((part) => part.trim()).filter(Boolean);
 
   for (const segment of segments) {

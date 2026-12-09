@@ -57,6 +57,33 @@ test("parseScriptureHits expands a lost-dash space pair like extract artifacts",
   assert.equal(result.hits[0]?.rawRef, "Romans 8:37 39");
 });
 
+test("parseScriptureHits expands same-chapter and-continuations", () => {
+  const refsOf = (text) =>
+    parseScriptureHits({ text, documentId: "doc-and", pageNumber: 1 }).hits.map(
+      (hit) => `${hit.book}.${hit.chapter}.${hit.verse}`,
+    );
+
+  assert.deepEqual(refsOf("Genesis 1:1 and 2:"), ["GEN.1.1", "GEN.1.2"]);
+  assert.deepEqual(refsOf("Isaiah 5:20 and 21:"), ["ISA.5.20", "ISA.5.21"]);
+  assert.deepEqual(refsOf("Genesis 17:5 and 6:"), ["GEN.17.5", "GEN.17.6"]);
+  assert.deepEqual(refsOf("Deuteronomy 7:3 and 4:"), ["DEU.7.3", "DEU.7.4"]);
+  assert.deepEqual(refsOf("Genesis 1:1 and 1:2"), ["GEN.1.1", "GEN.1.2"]);
+  // Cross-chapter continuation is not claimed as a multi-chapter range.
+  assert.deepEqual(refsOf("Genesis 1:1 and 2:3"), ["GEN.1.1"]);
+});
+
+test("parseScriptureHits treats OCR J/l John as 1 John", () => {
+  const refsOf = (text) =>
+    parseScriptureHits({ text, documentId: "doc-jjohn", pageNumber: 1 }).hits.map(
+      (hit) => `${hit.book}.${hit.chapter}.${hit.verse}`,
+    );
+
+  assert.deepEqual(refsOf("God is light (J John 1:5)."), ["1JN.1.5"]);
+  assert.deepEqual(refsOf("see l John 1:5 in the note"), ["1JN.1.5"]);
+  assert.deepEqual(refsOf("John 1:5 stands alone"), ["JHN.1.5"]);
+  assert.deepEqual(refsOf("I John 1:5"), ["1JN.1.5"]);
+});
+
 test("parseScriptureHits does not pull a following heading colon into the verse list", () => {
   const result = parseScriptureHits({
     text: "Romans 12:1: I beseech you therefore, brethren",

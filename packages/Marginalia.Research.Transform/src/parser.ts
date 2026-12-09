@@ -7,9 +7,10 @@ import { getChapterCount, isValidRef } from "./versification.js";
 import type { ParseCandidate, ParsedPageResult, VerseHit, VerseHeadingContext, VerseRef } from "./types.js";
 
 const BOOK_PATTERN = getBookAliasPattern();
-// Dash class includes en/em dashes. After the first verse: either hyphen/comma continuations, or one
-// whitespace-separated verse when extraction dropped the dash (`Romans 8:37 39`). Not both.
-const VERSE_CONTINUATION = `(?:(?:\\s*[-–—,]\\s*(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})+|\\s+(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})?`;
+// Dash class includes en/em dashes. After the first verse: hyphen/comma continuations, one
+// whitespace-separated verse when extraction dropped the dash (`Romans 8:37 39`), or Magazine
+// `and` continuations (`Genesis 1:1 and 2`, `Isaiah 5:20 and 21`, `Genesis 1:1 and 1:2`). Not mixed.
+const VERSE_CONTINUATION = `(?:(?:\\s*[-–—,]\\s*(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})+|\\s+(?!(?:${BOOK_PATTERN})\\b)\\d{1,3}|(?:\\s+and\\s+(?:\\d{1,3}:)?(?!(?:${BOOK_PATTERN})\\b)\\d{1,3})+)?`;
 // A list item never starts a new numbered book: `Rom 3:23, 1 John 1:9` is not Romans 3:1.
 const VERSE_LIST = `\\d{1,3}${VERSE_CONTINUATION}`;
 const REF_PATTERN = new RegExp(`\\b(${BOOK_PATTERN})\\.?\\s+(\\d{1,3}):(${VERSE_LIST})`, "gi");
@@ -77,15 +78,26 @@ export function parseScriptureHits(
     const chapterRaw = match[2] ?? "";
     const coerced = coerceVerseSpec(match[3] ?? "");
     const matchedText = coerced.dropTrailingSpaceVerse ? dropTrailingSpaceVerse(match[0]) : match[0];
-    const span = { start: match.index, end: match.index + matchedText.length };
+    let span = { start: match.index, end: match.index + matchedText.length };
     if (overlapsAny(span, blockedSpans)) {
       continue;
     }
 
     const rawBook = match[1] ?? "";
-    const book = normalizeBookName(rawBook);
+    let book = normalizeBookName(rawBook);
     if (book && followsBookNumber(candidate.text, match.index, book, rawBook)) {
       continue;
+    }
+
+    // OCR `J John` / `l John` for `I John` — rewrite before claiming the span so plain John is not emitted.
+    let matchedWithPrefix = matchedText;
+    if (book === "JHN") {
+      const rewritten = rewriteOcrFirstJohn(candidate.text, match.index, matchedText);
+      if (rewritten) {
+        book = "1JN";
+        matchedWithPrefix = rewritten.raw;
+        span = rewritten.span;
+      }
     }
     exactSpans.push(span);
 
@@ -99,7 +111,7 @@ export function parseScriptureHits(
       continue;
     }
 
-    const raw = matchedText.replace(/\s+/g, " ").trim();
+    const raw = matchedWithPrefix.replace(/\s+/g, " ").trim();
     const refs = expandVerseSpec(book, chapter, coerced.verseSpec).filter(exists);
     if (refs.length > 0) {
       pushHits(refs, raw, "exact");
@@ -307,6 +319,33 @@ function readRomanCitationVerses(verseList: string, following: string): { spec: 
 
 function exists(ref: VerseRef): boolean {
   return isValidRef(ref.book, ref.chapter, ref.verse);
+}
+
+/**
+ * When `John` is immediately preceded by OCR debris `J ` / `l ` (for `I `), treat the cite as 1 John
+ * and widen the raw/span to include that prefix.
+ */
+function rewriteOcrFirstJohn(
+  text: string,
+  johnIndex: number,
+  matchedText: string,
+): { raw: string; span: TextSpan } | null {
+  if (johnIndex < 2) {
+    return null;
+  }
+  const prefixStart = johnIndex - 2;
+  const prefix = text.slice(prefixStart, johnIndex);
+  if (prefix !== "J " && prefix !== "l ") {
+    return null;
+  }
+  const prev = prefixStart > 0 ? text[prefixStart - 1] : undefined;
+  if (prev !== undefined && /[A-Za-z0-9]/.test(prev)) {
+    return null;
+  }
+  return {
+    raw: `${prefix}${matchedText}`,
+    span: { start: prefixStart, end: johnIndex + matchedText.length },
+  };
 }
 
 function overlapsAny(span: TextSpan, others: readonly TextSpan[]): boolean {
